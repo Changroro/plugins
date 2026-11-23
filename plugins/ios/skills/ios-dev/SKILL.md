@@ -1,52 +1,62 @@
 ---
 name: ios-dev
-description: MUST use this skill for any native iOS/Swift app work on a Mac with Xcode 27 or later - building, testing, debugging, simulator or device verification, TestFlight, and App Store release. Triggers on "iOS 앱", "Xcode", "시뮬레이터", "실기기", "TestFlight", "앱스토어 배포", "asc". Routes build/test/debug through the Xcode MCP bridge, verification through Device Hub (SimSlim) and iPhone Mirroring, and release through the asc CLI.
+description: MUST use this skill for any native iOS/Swift app work on a Mac with Xcode 27 or later - building, testing, debugging, simulator or device verification, TestFlight, and App Store release. Triggers on "iOS 앱", "Xcode", "시뮬레이터", "실기기", "TestFlight", "앱스토어 배포", "asc". Routes build/test/run/UI automation/debug through MobileBuildMCP, Xcode-only tools (previews, issues, documentation) through the Xcode MCP bridge, simulators through SimSlim, and release through the asc CLI.
 ---
 
 # iOS Development (Xcode 27)
 
-One path: Xcode owns build, test, debug, and device sessions; the agent talks to it through the Xcode MCP bridge. Release goes to the App Store through `asc`.
+Two tools, one split: MobileBuildMCP builds, tests, runs, drives the UI, and debugs through `xcodebuild`, `simctl`, `devicectl`, and LLDB, so it needs no Xcode permission and works over SSH. The Xcode MCP bridge is only for what exists in Xcode alone. Release goes to the App Store through `asc`.
 
 ## Priorities
 
 1. **App Store** (TestFlight → review) via `asc` is the release path.
 2. Sideloading (SideStore, AltStore) and cross-platform stacks (Expo, React Native, Flutter) are fallback candidates. Propose one only when the user asks or the App Store path is impossible, and say why.
 
-Never open `Simulator.app`; Device Hub replaced it. Never `killall`; stop only processes you started.
+Never open a simulator window (`Simulator.app`, MobileBuildMCP `open_sim`); the agent works headless and the user watches in Device Hub. Never `killall`; stop only processes you started.
 
-## 0. Connect to Xcode (once per project)
+## 0. Connect
 
 Linux에서 원격 Mac으로 빌드·검증·업로드할 때는 회사 Mac을 우선하고, 회사 Mac을 사용할 수 없을 때만 개인 Mac을 사용한다. 호스트 이름은 현재 PC의 호스트 문서에서 찾는다. 개인 맥북에 캐시나 서명 환경이 준비돼 있다는 이유로 순서를 바꾸지 않는다. 빌드 스크립트에는 선택한 호스트를 `HOST=`로 명시한다.
 
-Requirements: Xcode 27+, macOS 26.6+, Apple Silicon. In Xcode: Settings > Intelligence > Model Context Protocol > **Allow External Agents to Use Xcode Tools** — "Always" for headless or remote use, otherwise "While Xcode is Open".
+Requirements: Xcode 27+, macOS 26.6+, Apple Silicon, Node 18+.
+
+MobileBuildMCP (`github.com/getsentry/MobileBuildMCP`) — registered user-wide on the Mac:
 
 ```bash
-xcrun --find mcpbridge                                   # bridge exists
+E="MOBILEBUILDMCP_ENABLED_WORKFLOWS=simulator,device,ui-automation,debugging"; T="MOBILEBUILDMCP_SENTRY_DISABLED=true"
+claude mcp add -s user mobilebuildmcp -e "$E" -e "$T" -- npx -y mobilebuildmcp@latest mcp
+codex mcp add mobilebuildmcp --env "$E" --env "$T" -- npx -y mobilebuildmcp@latest mcp
+npx -y mobilebuildmcp@latest tools         # lists the enabled tools
+```
+
+- From Linux over SSH, register it in the project `.mcp.json` as `ssh <mac> 'PATH=/opt/homebrew/bin:$PATH <same env> npx -y mobilebuildmcp@latest mcp'`. Tool paths are Mac paths.
+- If MobileBuildMCP is missing or fails, say so and stop; do not silently fall back to raw `xcodebuild`.
+
+Xcode MCP bridge — only for SwiftUI previews, Issue Navigator, documentation search, entitlement / Info.plist / String Catalog tools, and crash or field-performance reports:
+
+```bash
 claude mcp add -s project xcode -- xcrun mcpbridge       # Claude Code: writes .mcp.json in the repo
 codex mcp add xcode -- xcrun mcpbridge                   # Codex
 xcrun mcp-server status                                  # headless server state
 ```
 
 - Project scope on purpose: the bridge attaches to (or starts) Xcode, so registering it user-wide spawns Xcode in every unrelated session.
-- Headless (no Xcode window): `sudo xcrun mcp-server enable` once, then `xcrun mcp-server open <workspace>`. Allow the parent folder once so new workspaces under it do not prompt: `sudo xcrun mcp-server allow-folder <parent> --always` (`--for-24-hours` for a day). The user runs every `sudo` step. Never pass `--unsafe-always-allow-all-agents`.
-- A client attached over SSH shows up as an unsigned `sshd-session` and its grant carries an expiry. When the bridge stops attaching, read the pending request id from `xcrun mcp-server status` and ask the user to run `sudo xcrun mcp-server approve <id>`.
-- Xcode shows a permission dialog per session unless the headless server has granted the agent. If the bridge is missing or denied, say so and stop; do not silently fall back to `xcodebuild`.
-- Launch with Xcode's own configuration (Apple skills injected): `xcrun mcpbridge run-agent claude` / `... codex`.
+- In Xcode: Settings > Intelligence > Model Context Protocol > **Allow External Agents to Use Xcode Tools** — "Always" for headless or remote use.
+- Headless: `sudo xcrun mcp-server enable` once. Allow parent folders once so new workspaces do not prompt: `sudo xcrun mcp-server allow-folder <parent> --always`. The user runs every `sudo` step. Never pass `--unsafe-always-allow-all-agents`.
+- A client attached over SSH shows up as an unsigned shell (`/bin/zsh`) and gets a 24-hour grant; after it expires Xcode prompts on the Mac screen again. Prefer MobileBuildMCP for anything it covers.
 - Apple's skills (`device-interaction`, `swiftui-specialist`, `modernize-tests`, ...): `xcrun agent skills export --output-dir <dir> --replace-existing`.
 
-## 1. Build · test · debug — through Xcode
+## 1. Build · test · debug — MobileBuildMCP
 
-Once per project, before the first build task: if the project root has no `.build-benchmark/`, run `xcode-build-orchestrator` (benchmark clean and incremental builds, analyze, list the recommended fixes) and apply only the fixes the user approves. This benchmark is the one step that runs `xcodebuild` without being asked. Add `.build-benchmark/` to `.gitignore`; never commit it.
+Once per project, before the first build task: if the project root has no `.build-benchmark/`, run `xcode-build-orchestrator` (benchmark clean and incremental builds, analyze, list the recommended fixes) and apply only the fixes the user approves. Add `.build-benchmark/` to `.gitignore`; never commit it.
 
-Use the Xcode MCP tools: build, run tests (XCTest and Swift Testing), read issues and diagnostics, control the debugger run state and read its console, list and switch schemes and destinations, inspect build settings, entitlements, and Info.plist keys. Render SwiftUI previews with the preview tools instead of launching the app for a layout check.
+Start with `discover_projs` and `list_schemes`, then build and test: `build_sim` / `build_run_sim` / `test_sim` on the session's simulator, `build_device` / `test_device` on a device, `debug_attach_sim` and the `debug_*` tools for LLDB. Render SwiftUI previews with the Xcode bridge (`RenderPreview`) instead of launching the app for a layout check.
 
-- Fix the compiler diagnostics the bridge returns; do not re-run a build to "see if it passes".
+- Fix the compiler diagnostics returned; do not re-run a build to "see if it passes".
 - Xcode's built-in agent (Coding Intelligence) is where the user runs test sweeps, bug hunts, and reads crash/hang/energy insights. When the user hands work to it, stop and do not duplicate the run.
-- `xcodebuild` only when the user asks for a scripted or CI path, or the bridge is unavailable and you have said so.
+- Raw `xcodebuild` only when the user asks for a scripted or CI path.
 
-## 2. Simulator verification — Device Hub + SimSlim
-
-Device Hub (Xcode > Open Developer Tool > Device Hub) is the single window for simulators and physical devices.
+## 2. Simulator verification — headless + SimSlim
 
 ```bash
 simslim list                       # slim status per simulator
@@ -57,7 +67,7 @@ simslim measure <udid>             # actual memory effect
 
 - Keep a profile JSON in the project. When a test needs Push, StoreKit, or Universal Links, list them as exceptions inside that JSON: `--profile` cannot be combined with `--except` or `--keep`.
 - `simslim disk-clean` deletes permanently: never without the user's approval, and `simslim clone` important simulators first.
-- Verify UI through the Xcode device tools: start a workspace session → install and run → synthesize events and capture screenshots and the UI hierarchy (tap `hitPoint` coordinates) → end the session. Keep one session per task; open sessions are expensive.
+- Verify UI with MobileBuildMCP: `build_run_sim` → `snapshot_ui` (element coordinates) → `tap` / `swipe` / `type_text` → `screenshot`. Open the screenshot and look at it.
 - After a UI-affecting change, verify on the simulator before reporting done. Report overlapping, cropped, or unreadable UI as a bug even when the user did not ask.
 
 ## 3. Physical device — only with the user's approval
@@ -65,7 +75,7 @@ simslim measure <udid>             # actual memory effect
 Ask before installing or running anything on a device. State the device, the build configuration, and what you will check.
 
 - Pairing: Device Hub sidebar `+` → "Pair Nearby Device…" (iOS 27+, same Wi-Fi) or by cable. Developer Mode must be on.
-- The user keeps **iPhone Mirroring** (macOS app, separate from Device Hub) open to watch the device. The agent reads: the Xcode debugger console through the bridge, or `xcrun devicectl device process launch --console --device <udid> <bundle-id>` for stdout without the debugger. Screenshots and the UI hierarchy come from the Xcode device tools with the session bound to the device id.
+- Install and run with `build_run_device`; tests with `test_device`. The user keeps **iPhone Mirroring** (macOS app, separate from Device Hub) open to watch the device. The agent reads logs with `xcrun devicectl device process launch --console --device <udid> <bundle-id>`.
 - Device-only features (Push, camera, background, StoreKit sandbox) are the reason to be on a device; everything else stays on the simulator.
 
 ## 4. App Store release — asc
@@ -93,4 +103,4 @@ asc search "<what you want to do>" --output json      # find the exact command
 
 ## Checklist
 
-Xcode MCP bridge connected in project scope · build benchmark done once per project · build and tests through the bridge · Device Hub only, `simslim verify` clean · device run approved by the user, iPhone Mirroring open, console read · `asc auth status --validate` valid without exposing keys · submit confirmed by the user · tag and changelog done.
+MobileBuildMCP connected · Xcode bridge only for Xcode-only tools · build benchmark done once per project · no simulator window opened, `simslim verify` clean · device run approved by the user, iPhone Mirroring open, console read · `asc auth status --validate` valid without exposing keys · submit confirmed by the user · tag and changelog done.

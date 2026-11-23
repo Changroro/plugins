@@ -6,14 +6,15 @@
 
 ## 소개
 
-네이티브 iOS·Swift 프로젝트를 위한 `ios-dev` 스킬입니다. 개발 작업은 Xcode MCP 브리지, 시뮬레이터 관리는 Device Hub와 SimSlim, 배포는 `asc` CLI로 연결합니다.
+네이티브 iOS·Swift 프로젝트를 위한 `ios-dev` 스킬입니다. 빌드·테스트·화면 조작·디버그는 MobileBuildMCP(Xcode 승인 불필요), 미리보기 같은 Xcode 전용 기능은 Xcode MCP 브리지, 시뮬레이터 관리는 SimSlim, 배포는 `asc` CLI로 연결합니다.
 
 ## 필요한 환경
 
 | 용도 | 스킬이 요구하는 환경 |
 |---|---|
 | 개발 | Apple Silicon, macOS 26.6+, Xcode 27+ |
-| 에이전트 연결 | Xcode Settings → Intelligence → Model Context Protocol → Allow External Agents to Use Xcode Tools 를 Always 또는 While Xcode is Open 으로 |
+| 빌드·테스트 | MobileBuildMCP(`npx -y mobilebuildmcp@latest mcp`), Node 18+ |
+| Xcode 전용 기능 | Xcode Settings → Intelligence → Model Context Protocol → Allow External Agents to Use Xcode Tools 를 Always 또는 While Xcode is Open 으로 |
 | 빌드 최적화 | 프로젝트마다 처음 한 번 `xcode-build-orchestrator` 스킬(측정 결과 `.build-benchmark/`는 git 제외) |
 | 시뮬레이터 | Device Hub, SimSlim과 프로젝트별 프로필 |
 | 실기기 | 기기 연결·Developer Mode, 사용자가 연 iPhone Mirroring |

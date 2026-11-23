@@ -1,7 +1,7 @@
 {
   "name": "ios",
-  "description": "iOS 개발 워크플로 - Xcode 27 MCP 브리지로 빌드·테스트·디버그, Device Hub(SimSlim)·iPhone Mirroring으로 검증, asc CLI로 App Store 배포",
-  "version": "1.2.0",
+  "description": "iOS 개발 워크플로 - MobileBuildMCP로 빌드·테스트·화면 조작·디버그, Xcode 전용 기능은 Xcode MCP 브리지, SimSlim·iPhone Mirroring으로 검증, asc CLI로 App Store 배포",
+  "version": "1.3.0",
   "author": {
     "name": "ChangRoro",
     "url": "https://github.com/Changroro"
@@ -12,6 +12,7 @@
     "swiftui",
     "xcode",
     "mcpbridge",
+    "mobilebuildmcp",
     "device-hub",
     "simslim",
     "testflight",
