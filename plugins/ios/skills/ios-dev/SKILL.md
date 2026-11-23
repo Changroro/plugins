@@ -36,6 +36,8 @@ xcrun mcp-server status                                  # headless server state
 
 ## 1. Build · test · debug — through Xcode
 
+Once per project, before the first build task: if the project root has no `.build-benchmark/`, run `xcode-build-orchestrator` (benchmark clean and incremental builds, analyze, list the recommended fixes) and apply only the fixes the user approves. This benchmark is the one step that runs `xcodebuild` without being asked. Add `.build-benchmark/` to `.gitignore`; never commit it.
+
 Use the Xcode MCP tools: build, run tests (XCTest and Swift Testing), read issues and diagnostics, control the debugger run state and read its console, list and switch schemes and destinations, inspect build settings, entitlements, and Info.plist keys. Render SwiftUI previews with the preview tools instead of launching the app for a layout check.
 
 - Fix the compiler diagnostics the bridge returns; do not re-run a build to "see if it passes".
@@ -91,4 +93,4 @@ asc search "<what you want to do>" --output json      # find the exact command
 
 ## Checklist
 
-Xcode MCP bridge connected in project scope · build and tests through the bridge · Device Hub only, `simslim verify` clean · device run approved by the user, iPhone Mirroring open, console read · `asc auth status --validate` valid without exposing keys · submit confirmed by the user · tag and changelog done.
+Xcode MCP bridge connected in project scope · build benchmark done once per project · build and tests through the bridge · Device Hub only, `simslim verify` clean · device run approved by the user, iPhone Mirroring open, console read · `asc auth status --validate` valid without exposing keys · submit confirmed by the user · tag and changelog done.

@@ -14,6 +14,7 @@
 |---|---|
 | 개발 | Apple Silicon, macOS 26.6+, Xcode 27+ |
 | 에이전트 연결 | Xcode Settings → Intelligence → Model Context Protocol → Allow External Agents to Use Xcode Tools 를 Always 또는 While Xcode is Open 으로 |
+| 빌드 최적화 | 프로젝트마다 처음 한 번 `xcode-build-orchestrator` 스킬(측정 결과 `.build-benchmark/`는 git 제외) |
 | 시뮬레이터 | Device Hub, SimSlim과 프로젝트별 프로필 |
 | 실기기 | 기기 연결·Developer Mode, 사용자가 연 iPhone Mirroring |
 | 배포 | `asc`, App Store Connect 인증, 서명·프로비저닝 환경 |
