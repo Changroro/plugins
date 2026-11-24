@@ -1,0 +1,10 @@
+{
+  "name": "pencil",
+  "description": "pen.dev(Pencil) 데스크톱 MCP 서버를 플러그인으로 등록한다. 꺼 둔 채 설치해 두고 필요할 때만 켜서 세션마다 서버가 뜨지 않게 한다",
+  "version": "0.1.0",
+  "author": {
+    "name": "ChangRoro",
+    "url": "https://github.com/Changroro"
+  },
+  "keywords": ["pencil", "pen.dev", "design", "mcp"]
+}

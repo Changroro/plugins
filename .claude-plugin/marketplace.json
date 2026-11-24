@@ -103,6 +103,14 @@
       ]
     },
     {
+      "name": "pencil",
+      "source": "./plugins/pencil",
+      "description": "pen.dev(Pencil) 디자인 MCP 서버 — 꺼 둔 채 설치하고 필요할 때만 켠다",
+      "author": { "name": "ChangRoro" },
+      "category": "development",
+      "tags": ["pencil", "pen.dev", "design", "mcp"]
+    },
+    {
       "name": "find-me",
       "source": {
         "source": "github",

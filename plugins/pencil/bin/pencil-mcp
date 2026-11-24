@@ -1,0 +1,21 @@
+#!/bin/sh
+# Starts the MCP server bundled inside the pen.dev desktop app. Set PEN_APP to override the app location.
+set -eu
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) sub=Contents/Resources; bin=mcp-server-darwin-arm64; candidates="$HOME/Applications/Pen.app /Applications/Pen.app" ;;
+  Darwin-x86_64) sub=Contents/Resources; bin=mcp-server-darwin-x64; candidates="$HOME/Applications/Pen.app /Applications/Pen.app" ;;
+  Linux-x86_64) sub=resources; bin=mcp-server-linux-x64; candidates="$HOME/.local/share/dotfiles/apps/Pen" ;;
+  Linux-aarch64) sub=resources; bin=mcp-server-linux-arm64; candidates="$HOME/.local/share/dotfiles/apps/Pen" ;;
+  *) echo "pencil-mcp: unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+esac
+
+for app in ${PEN_APP:-$candidates}; do
+  server="$app/$sub/app.asar.unpacked/out/$bin"
+  if [ -x "$server" ]; then
+    exec "$server" --app desktop --agent claudeCodeCLI "$@"
+  fi
+done
+
+echo "pencil-mcp: $bin not found under: ${PEN_APP:-$candidates} (set PEN_APP to the pen.dev app path)" >&2
+exit 1

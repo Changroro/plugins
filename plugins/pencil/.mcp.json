@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pencil": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/pencil-mcp",
+      "args": []
+    }
+  }
+}
