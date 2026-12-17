@@ -8,11 +8,13 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 
 AGENTS_NAMES = ("AGENTS.override.md", "AGENTS.md")
 LEGACY_AGENTS_NAME = "AGENTS.local.md"
 CLAUDE_NAMES = ("CLAUDE.local.md", "CLAUDE.md")
 HANDOFF_NAME = "HANDOFF.md"
+MEMORY_NAMES = (*AGENTS_NAMES, *CLAUDE_NAMES, LEGACY_AGENTS_NAME, HANDOFF_NAME)
 EXCLUDED_DIRECTORIES = {
     ".git",
     ".hg",
@@ -49,7 +51,8 @@ LIVE_STATE = re.compile(
     r"\b(?:currently\s+)?(?:running|listening|active)\b|"
     r"\b(?:currently\s+)?(?:running|listening)\b[^\n]{0,48}"
     r"\b(?:server|service|process|worker|daemon)\b|"
-    r"(?:현재|지금).*(?:실행|구동|떠\s*있|프로세스|서버)",
+    r"(?:현재|지금|서버|서비스|프로세스|워커|데몬)[^.!?\n]{0,48}"
+    r"(?:(?:실행|구동|가동)\s*(?:중|되고\s*있)|떠\s*있)",
     re.IGNORECASE,
 )
 BUDGET_MARKER = re.compile(
@@ -74,6 +77,10 @@ FOREIGN_BLOCK = re.compile(
 )
 FENCE = re.compile(r"^\s*```")
 LIST_ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+\S")
+INLINE_LINK = re.compile(
+    r"\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|((?:[^\s()]|\([^()\n]*\))+))"
+    r"""(?:\s+["'][^"']*["'])?\s*\)"""
+)
 
 
 class Audit:
@@ -159,17 +166,7 @@ def discover(root):
             name for name in directories if name not in EXCLUDED_DIRECTORIES
         ]
         base = Path(directory)
-        for name in files:
-            if (
-                name in AGENTS_NAMES
-                or name in CLAUDE_NAMES
-                or name
-                in {
-                    LEGACY_AGENTS_NAME,
-                    HANDOFF_NAME,
-                }
-            ):
-                found.append(base / name)
+        found.extend(base / name for name in files if name in MEMORY_NAMES)
     return sorted(found)
 
 
@@ -400,54 +397,94 @@ def sections(lines):
     return result
 
 
+def exists_in_root(root, path):
+    try:
+        path.resolve(strict=True).relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
+def audit_handoff_links(audit, target, lines):
+    for number, line in enumerate(lines, 1):
+        for _, quoted, plain in INLINE_LINK.findall(re.sub(r"`[^`]*`", "", line)):
+            href = quoted or plain
+            if href.lower().startswith(("#", "https://", "http://", "mailto:", "//")):
+                continue
+            path = unquote(re.split(r"[?#]", href, maxsplit=1)[0])
+            audit.check(
+                "handoff-link",
+                bool(path) and exists_in_root(audit.root, target.parent / path),
+                "local evidence must exist inside the selected workspace",
+                audit.relative(target),
+                number,
+            )
+
+
 def audit_handoff(audit, target):
     relative = audit.relative(target)
+    if not audit.check(
+        "handoff-location",
+        exists_in_root(audit.root, target),
+        "the handoff must be inside the selected workspace",
+        relative,
+    ):
+        return
     text = audit.read(target)
     lines = text.splitlines()
     handoff_sections = sections(lines)
-    required = {"Just done", "Next up"}
-    missing = sorted(required - set(handoff_sections))
+    states = {"Just done", "In progress"} & handoff_sections.keys()
     duplicates = sorted(
         name for name, bodies in handoff_sections.items() if len(bodies) > 1
     )
-    unknown = sorted(set(handoff_sections) - {"Just done", "Next up", "Blockers"})
+    unknown = sorted(
+        set(handoff_sections) - states - {"Context", "Next up", "Blockers"}
+    )
     audit.check(
         "handoff-sections",
-        not missing and not duplicates and not unknown,
-        "HANDOFF must contain one Just done and one Next up section; Blockers is optional"
-        + (f"; missing {missing}" if missing else "")
+        len(states) == 1 and not duplicates and not unknown,
+        "use exactly one state heading: Just done or In progress"
         + (f"; duplicate {duplicates}" if duplicates else "")
-        + (f"; history sections {unknown}" if unknown else ""),
+        + (f"; unknown sections {unknown}" if unknown else ""),
         relative,
     )
-    just_done = handoff_sections.get("Just done", [[]])[0]
-    just_done_items = [line for line in just_done if LIST_ITEM.match(line)]
-    audit.check(
-        "handoff-just-done-count",
-        len(just_done_items) == 1,
-        "Just done must contain exactly one outcome, not a session history",
-        relative,
-    )
-    next_up = handoff_sections.get("Next up", [[]])[0]
-    next_items = [line for line in next_up if LIST_ITEM.match(line)]
-    audit.check(
-        "handoff-next-up",
-        bool(next_items),
-        "Next up must contain at least one concrete action",
-        relative,
-    )
-    volatile = pattern_hits(lines, HANDOFF_VOLATILE)
+    for name, bodies in handoff_sections.items():
+        count = sum(bool(LIST_ITEM.match(line)) for line in bodies[0])
+        if name in states:
+            audit.check(
+                "handoff-just-done-count"
+                if name == "Just done"
+                else "handoff-progress-count",
+                count == 1,
+                f"{name} must contain exactly one checkpoint",
+                relative,
+            )
+        else:
+            audit.check(
+                "handoff-next-up" if name == "Next up" else "handoff-empty-section",
+                count > 0,
+                f"add a concrete item under {name} or omit the section",
+                relative,
+            )
+    if "In progress" in states or "Blockers" in handoff_sections:
+        audit.check(
+            "handoff-next-up",
+            "Next up" in handoff_sections,
+            "interrupted or blocked work needs a next action",
+            relative,
+        )
+    audit_handoff_links(audit, target, lines)
+    prose = [INLINE_LINK.sub(r"\1", line) for line in lines]
+    volatile = pattern_hits(prose, HANDOFF_VOLATILE)
     audit.check(
         "handoff-volatile",
         not volatile,
         "dates, SHAs, digests, and result counts turn HANDOFF into a history log: "
-        + "; ".join(
-            f"L{line} ({label}) {content[:60]}" for line, label, content in volatile[:6]
-        ),
+        + "; ".join(f"L{line} ({label})" for line, label, _ in volatile[:6]),
         relative,
         volatile[0][0] if volatile else None,
     )
-    live = [line for line, content in enumerate(lines, 1) if LIVE_STATE.search(content)]
+    live = [line for line, content in enumerate(prose, 1) if LIVE_STATE.search(content)]
     audit.check(
         "handoff-live-state",
         not live,
@@ -552,11 +589,15 @@ def main():
         description="Audit AGENTS, CLAUDE, and HANDOFF role boundaries."
     )
     parser.add_argument("--root", default=".")
-    parser.add_argument("--mode", choices=("routine", "full"), default="routine")
+    parser.add_argument(
+        "--mode", choices=("routine", "resume", "full"), default="routine"
+    )
     parser.add_argument("--agents-file", action="append", default=[])
     parser.add_argument("--review-file")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if args.mode == "resume" and (args.agents_file or args.review_file):
+        parser.error("resume checks the selected handoff only")
 
     root = Path(args.root).resolve()
     if not root.is_dir():
@@ -564,21 +605,37 @@ def main():
         return 2
 
     audit = Audit(root)
-    files = discover(root)
+    try:
+        selected = resolve_agents_files(root, args.agents_file)
+    except ValueError as exc:
+        print(f"audit: {exc}", file=sys.stderr)
+        return 2
+
+    if args.mode == "full":
+        files = discover(root)
+    else:
+        handoff = root / HANDOFF_NAME
+        files = [handoff] if handoff.is_file() else []
+        audit.check(
+            "handoff-missing",
+            bool(files),
+            "no HANDOFF.md at the selected root",
+            HANDOFF_NAME,
+        )
+        if args.mode == "routine":
+            directories = {root, *(target.parent for target in selected)}
+            files.extend(
+                directory / name
+                for directory in sorted(directories)
+                for name in MEMORY_NAMES
+                if name != HANDOFF_NAME and (directory / name).is_file()
+            )
     agents = [target for target in files if target.name in AGENTS_NAMES]
     handoffs = [target for target in files if target.name == HANDOFF_NAME]
     shims = [target for target in files if target.name in CLAUDE_NAMES]
     scopes = {target.parent for target in agents}
 
-    try:
-        agents_to_audit = (
-            agents
-            if args.mode == "full"
-            else resolve_agents_files(root, args.agents_file)
-        )
-    except ValueError as exc:
-        print(f"audit: {exc}", file=sys.stderr)
-        return 2
+    agents_to_audit = agents if args.mode == "full" else selected
 
     for target in agents_to_audit:
         audit_agents(audit, target)
@@ -590,8 +647,9 @@ def main():
     audit_semantic_review(audit, agents_to_audit, review_path)
     for target in handoffs:
         audit_handoff(audit, target)
-    audit_scope_imports(audit, files)
-    audit_git(audit, files)
+    if args.mode != "resume":
+        audit_scope_imports(audit, files)
+        audit_git(audit, files)
 
     counts = {
         "agents": len(agents),

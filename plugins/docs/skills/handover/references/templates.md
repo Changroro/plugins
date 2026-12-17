@@ -51,20 +51,26 @@ When a CLAUDE file already contains repository instructions, preserve them and a
 ```markdown
 # HANDOFF — <Project Name>
 
-## Just done
+## In progress
 
-- <One outcome and its durable result.>
+- <Goal, where work stopped, what was verified and what remains untested.>
+
+## Context
+
+- <A decision and why it matters, a failed approach to avoid, or an edit to preserve.>
 
 ## Next up
 
-- <Concrete action the next session can begin without guessing.>
+- <First action, where to start and how to tell whether it worked.>
 
 ## Blockers
 
-- <Only a blocker that actually prevents the next action.>
+- <What prevents that action, who can resolve it and what would unblock it.>
 ```
 
-Keep exactly one list item under Just done. Keep as many next actions as the immediate continuation genuinely needs; there is no line budget. Omit Blockers when empty. Exclude dates, SHAs, digests, counts, live server/process state, command output, and older completed steps.
+Use exactly one checkpoint bullet. Choose `In progress` when interrupted, or `Just done` for a completed outcome. Existing `Just done` plus `Next up` notes are valid. Omit `Next up` for a finished task with no pending action. Interrupted or blocked work needs a next action, even if it depends on a decision.
+
+Include `Context` and `Blockers` only when they affect continuation. Record important limits on permission and distinguish user decisions from suggestions. Link to stable evidence with inline Markdown links relative to the note. Keep dates, SHAs, digests, counts, live process state, command output and old milestones out of the handoff.
 
 ## Scoped topic document
 

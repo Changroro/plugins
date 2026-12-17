@@ -264,6 +264,139 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("agents-topical-section", self.violation_ids(payload))
 
+    def test_handoff_requires_the_selected_root(self):
+        self.write("nested/HANDOFF.md", "## Just done\n\n- A different project.\n")
+        for mode in ("routine", "resume"):
+            with self.subTest(mode=mode):
+                code, payload = self.run_audit(mode)
+                self.assertEqual(1, code)
+                self.assertIn("handoff-missing", self.violation_ids(payload))
+                self.assertFalse((self.root / "HANDOFF.md").exists())
+
+    def test_resume_checks_only_the_note_without_changing_the_workspace(self):
+        self.init_git()
+        self.write_valid_memory()
+        self.write("CLAUDE.md", "Existing instructions without an import.")
+        self.write("nested/HANDOFF.md", "Unrelated unfinished handoff.")
+        self.write("draft.txt", "A user's edits.")
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+
+        code, payload = self.run_audit("resume")
+
+        self.assertEqual(0, code, payload)
+        self.assertEqual(1, payload["counts"]["handoffs"])
+        self.assertEqual(0, payload["counts"]["agents"])
+        self.assertEqual(
+            before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        )
+
+    def test_completed_work_needs_no_invented_next_step(self):
+        self.write(
+            "HANDOFF.md",
+            "## Just done\n\n- Verified the exported file with the user.\n",
+        )
+        for mode in ("routine", "resume", "full"):
+            with self.subTest(mode=mode):
+                code, payload = self.run_audit(mode)
+                self.assertEqual(0, code, payload)
+
+    def test_interrupted_work_can_resume_without_claiming_completion(self):
+        self.write(
+            "HANDOFF.md",
+            "## In progress\n\n- Export fails on an empty sheet. Reproduced locally.\n\n"
+            "## Context\n\n- Preserve the user's draft changes.\n\n"
+            "## Next up\n\n- Run the empty sheet test against the pending fix.\n",
+        )
+        for mode in ("routine", "resume"):
+            code, payload = self.run_audit(mode)
+            self.assertEqual(0, code, payload)
+
+    def test_missing_or_empty_continuation_is_not_an_action(self):
+        for note in (
+            "## In progress\n- Reproduced the bug.\n",
+            "## Just done\n- Prepared a patch.\n## Blockers\n- Awaiting review.\n",
+            "## Just done\n- Verified a patch.\n## Next up\n",
+        ):
+            with self.subTest(note=note):
+                self.write("HANDOFF.md", note)
+                code, payload = self.run_audit()
+                self.assertEqual(1, code)
+                self.assertIn("handoff-next-up", self.violation_ids(payload))
+
+    def test_conflicting_and_empty_sections_fail(self):
+        for extra in (
+            "## In progress\n- Started another task.\n",
+            "## Context\n",
+            "## Blockers\n",
+        ):
+            with self.subTest(extra=extra):
+                self.write_valid_memory()
+                with (self.root / "HANDOFF.md").open("a") as stream:
+                    stream.write("\n" + extra)
+                self.assertEqual(1, self.run_audit()[0])
+
+    def test_local_evidence_links_detect_drift(self):
+        self.write("docs/검증 결과.md", "Supporting evidence.")
+        self.write(
+            "HANDOFF.md",
+            "## Just done\n\n- [근거](docs/검증%20결과.md#통과) and [same](<docs/검증 결과.md>).\n\n"
+            "## Next up\n\n- Check [remote](https://example.invalid/item) and "
+            "[section](#context). Ignore `[example](missing.md)`.\n",
+        )
+        code, payload = self.run_audit()
+        self.assertEqual(0, code, payload)
+        (self.root / "docs/검증 결과.md").rename(self.root / "docs/moved.md")
+        for mode in ("routine", "resume"):
+            code, payload = self.run_audit(mode)
+            self.assertEqual(1, code)
+            self.assertIn("handoff-link", self.violation_ids(payload))
+
+    def test_handoff_does_not_read_outside_the_chosen_workspace(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            outside = Path(temporary) / "HANDOFF.md"
+            outside.write_text("## Just done\n- Confidential outside note.\n")
+            target = self.root / "HANDOFF.md"
+            target.symlink_to(outside)
+            for mode in ("routine", "resume"):
+                code, payload = self.run_audit(mode)
+                self.assertEqual(1, code)
+                self.assertNotIn("Confidential", json.dumps(payload))
+            target.unlink()
+            (self.root / "elsewhere").symlink_to(
+                outside.parent, target_is_directory=True
+            )
+            self.write(
+                "HANDOFF.md", "## Just done\n- [Evidence](elsewhere/HANDOFF.md)\n"
+            )
+            code, payload = self.run_audit()
+            self.assertIn("handoff-link", self.violation_ids(payload))
+
+    def test_korean_execution_scope_and_dated_evidence_are_not_live_state(self):
+        self.write("docs/report-2026-09-01.md", "검증 결과")
+        self.write(
+            "HANDOFF.md",
+            "## Just done\n\n- 현재 브랜치에서 [빌드](docs/report-2026-09-01.md)만 확인했다. "
+            "실기기에서는 실행하지 않았다.\n",
+        )
+        code, payload = self.run_audit("resume")
+        self.assertEqual(0, code, payload)
+        self.write("HANDOFF.md", "## Just done\n\n- 현재 서버가 실행 중이다.\n")
+        code, payload = self.run_audit("resume")
+        self.assertIn("handoff-live-state", self.violation_ids(payload))
+
+    def test_routine_checks_explicitly_changed_scopes(self):
+        self.write_valid_memory()
+        self.write("api/AGENTS.md", "## Rules\n\n- Read the local checklist first.\n")
+        self.write("api/HANDOFF.md", "Old independent project note.")
+        code, payload = self.run_audit(agents_files=["api/AGENTS.md"])
+        self.assertEqual({"claude-import"}, self.violation_ids(payload))
+        self.write("api/CLAUDE.md", "@AGENTS.md\n")
+        code, payload = self.run_audit(agents_files=["api/AGENTS.md"], review=False)
+        self.assertIn("agents-review-required", self.violation_ids(payload))
+        code, payload = self.run_audit(agents_files=["api/AGENTS.md"])
+        self.assertEqual(0, code, payload)
+        self.assertEqual(1, payload["counts"]["handoffs"])
+
     def test_handoff_rejects_volatile_history(self):
         self.write_valid_memory()
         self.write(
@@ -346,12 +479,13 @@ class AuditTests(unittest.TestCase):
 
     def test_agents_override_is_the_effective_scope_file(self):
         self.init_git()
+        self.write_valid_memory()
         self.write("AGENTS.md", "## Rules\n\n- Use repository defaults.\n")
         self.write("AGENTS.override.md", "## Rules\n\n- Use local defaults.\n")
         self.write("CLAUDE.local.md", "@AGENTS.override.md\n")
         self.write(
             ".gitignore",
-            "AGENTS.md\nAGENTS.override.md\nCLAUDE.local.md\n",
+            "AGENTS.md\nAGENTS.override.md\nCLAUDE.md\nCLAUDE.local.md\nHANDOFF.md\n",
         )
 
         code, payload = self.run_audit("routine")
@@ -462,11 +596,11 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("--review-file", handover)
         self.assertIn("--review-file", restart)
 
-    def test_docs_plugin_version_is_4_2_0(self):
+    def test_docs_plugin_version_is_4_3_0(self):
         manifest = REPO_ROOT / "plugins" / "docs" / ".claude-plugin" / "plugin.json"
         payload = json.loads(manifest.read_text(encoding="utf-8"))
 
-        self.assertEqual("4.2.0", payload["version"])
+        self.assertEqual("4.3.0", payload["version"])
 
 
 if __name__ == "__main__":

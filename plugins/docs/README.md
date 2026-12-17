@@ -37,17 +37,27 @@ Claude Code에서 실행합니다.
 | 스킬 | 역할 |
 |---|---|
 | [readme](skills/readme/SKILL.md) | 코드·설정에 근거한 설치·사용·기능 설명과 적합한 시각 자산 구성 |
-| [handover](skills/handover/SKILL.md) | 이번 결과와 다음 작업을 HANDOFF에 정리하고 지식을 알맞은 문서에 배치 |
+| [handover](skills/handover/SKILL.md) | 세션을 마칠 때 인계 문서를 작성하거나 새 세션에서 이전 작업을 확인하고 재개 |
 | [restart](skills/restart/SKILL.md) | 문서·코드·설정으로 프로젝트 기억을 다시 구성 |
 | [terminal-gif-maker](skills/terminal-gif-maker/SKILL.md) | `.tape`로 재생성 가능한 터미널 GIF·MP4·WebM 제작 |
 
 ```text
 /docs:handover
+/docs:handover 인계받아 이어서 진행해 줘
 /docs:terminal-gif-maker
 현재 CLI의 기본 사용 흐름을 README용 GIF로 녹화해줘.
 ```
 
-`handover`는 세션 관련 내용만 갱신하고, `restart`는 프로젝트 기억을 전반적으로 재구성합니다. 제품·구현 지식은 프로젝트 문서에, 에이전트 작업 규칙은 근거와 독립 검토를 거쳐 AGENTS에 배치합니다.
+### 세션을 넘길 때
+
+`$docs:handover`를 호출하면 현재 작업 폴더의 인계 문서에 목표와 마지막으로 확인한 결과를 남깁니다. 중간에 멈췄다면 첫 작업과 성공 기준을 덧붙입니다. 이전 할 일은 실제 진행 상황과 대조하고, 남은 일이 없으면 다음 작업을 생략합니다.
+
+### 새 세션에서 이어갈 때
+
+- `$docs:handover 인계 내용만 확인해 줘`는 인계 기록과 현재 브랜치, 미커밋 변경, 필요한 근거를 대조해 알려 줍니다. 파일은 그대로 둡니다.
+- `$docs:handover 인계받아 이어서 진행해 줘`는 같은 확인을 거쳐 남은 작업 중 허용된 첫 단계부터 진행합니다. 과거 승인과 현재 요청의 범위를 구분합니다.
+
+이어받을 때는 기존 인계 문서를 다시 쓰지 않습니다. 기존 `Just done`과 `Next up` 형식도 읽습니다. `restart`는 프로젝트 기억 전체를 다시 구성할 때 씁니다. 제품·구현 지식은 프로젝트 문서에, 에이전트 작업 규칙은 근거와 독립 검토를 거쳐 AGENTS에 배치합니다.
 
 ## 작동 방식
 

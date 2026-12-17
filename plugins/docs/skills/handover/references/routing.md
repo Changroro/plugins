@@ -11,7 +11,7 @@ Classify memory type before deciding whether an item is durable or important. Im
 | Nested `AGENTS.md` | Mandatory agent work behavior only for a component or subtree | Nearest directory wins |
 | `AGENTS.override.md` | Local replacement for the AGENTS file in the same directory | Local directory scope |
 | Project documents | Product requirements, domain semantics, architecture, procedures, and troubleshooting | Narrowest relevant topic scope |
-| `HANDOFF.md` | One completed outcome, next actions, and real blockers | Next session only |
+| `HANDOFF.md` | One verified checkpoint, relevant decisions, pending actions and real blockers | Next session only |
 
 Do not duplicate a rule across layers. Codex concatenates AGENTS files from root toward the working directory and gives closer scopes precedence. Claude must import the effective AGENTS file from a CLAUDE file in the same scope.
 
