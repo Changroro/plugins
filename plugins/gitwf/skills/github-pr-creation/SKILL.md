@@ -168,5 +168,5 @@ Before generating PR, ensure you have:
 ## Related Skills
 
 - **git-commit** - Commit message format and conventions
-- **pr-merge** - For merging existing PRs
-- **pr-review** - For handling PR review comments
+- **github-pr-merge** - For merging existing PRs
+- **github-pr-review** - For handling PR review comments

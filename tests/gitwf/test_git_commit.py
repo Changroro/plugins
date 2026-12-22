@@ -31,12 +31,12 @@ class GitCommitContractTest(unittest.TestCase):
             self.assertTrue(adapter.is_symlink())
             self.assertEqual(canonical, Path(os.path.realpath(adapter)))
 
-    def test_gitwf_version_is_1_3_2(self):
+    def test_gitwf_version_is_1_3_3(self):
         manifest = json.loads(
             (PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8")
         )
 
-        self.assertEqual("1.3.2", manifest["version"])
+        self.assertEqual("1.3.3", manifest["version"])
 
 
 if __name__ == "__main__":

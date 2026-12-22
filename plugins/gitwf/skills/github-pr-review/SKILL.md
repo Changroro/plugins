@@ -20,13 +20,12 @@ REPO=$(gh repo view --json nameWithOwner -q '.nameWithOwner')
 # 3. Fetch comments
 gh api repos/$REPO/pulls/$PR/comments
 
-# 4. For each comment: read → analyze → fix → verify → commit → reply
+# 4. For each comment: read → analyze → confirm → fix → verify
 
 # 5. Run tests
 make test
 
-# 6. Push when all fixes verified
-git push
+# 6. Commit, push after the user confirms, then reply to threads
 ```
 
 ## Pre-Review Checklist
@@ -77,27 +76,42 @@ Comment #123456789 (HIGH) - app/auth.py:45
 
 **e. Verify fix addresses ALL issues in the comment**
 
-### 4. Commit Changes
+### 4. Run Tests
 
-Use proper format for review fixes:
+```bash
+make test  # or project-specific command
+```
+
+All tests must pass before pushing.
+
+### 5. Commit Changes
+
+Use the `git-commit` skill's format. Put all fixes from this review round in one commit, and split only genuinely unrelated work:
 
 ```bash
 git add <files>
 git commit -m "$(cat <<'EOF'
-fix(scope): address review comment #ID
+🐛 fix(scope): address review comments
 
 Brief explanation of what was wrong and how it's fixed.
-Addresses review comment #123456789.
+Addresses review comments #123456789, #123456790.
 EOF
 )"
 ```
 
-**Review fix commit rules**:
-- First line: `type(scope): subject` (max 50 chars)
-- Types: `fix`, `refactor`, `security`, `test`, `style`, `perf`
-- Reference the comment ID in body
+Reference the comment IDs in the body.
 
-### 5. Reply to Thread
+### 6. Push
+
+Ask the user before pushing, unless they already asked for a push in this request.
+
+```bash
+git push
+```
+
+### 7. Reply to Thread
+
+Reply after the push, so the commit hash resolves on GitHub.
 
 ```bash
 COMMIT=$(git rev-parse --short HEAD)
@@ -115,20 +129,6 @@ gh api repos/$REPO/pulls/$PR/comments \
 | Deferred | `Deferred to [issue/task number].` |
 | Acknowledged | `Acknowledged. [brief note]` |
 
-### 6. Run Tests
-
-```bash
-make test  # or project-specific command
-```
-
-All tests must pass before pushing.
-
-### 7. Push
-
-```bash
-git push
-```
-
 ### 8. Submit Review (Optional)
 
 ```bash
@@ -141,22 +141,6 @@ gh pr review $PR --request-changes --body "Addressed X comments, Y issues remain
 # Or just comment
 gh pr review $PR --comment --body "Partial progress: fixed A and B, working on C."
 ```
-
-## Batch Commit Strategy
-
-Organize commits by impact:
-
-| Change Type | Strategy |
-|-------------|----------|
-| Functional (CRITICAL/HIGH) | Separate commit per fix |
-| Cosmetic (MEDIUM/LOW) | Single batch commit |
-
-**Workflow:**
-1. Fix CRITICAL/HIGH → separate commits each
-2. Collect all cosmetic fixes
-3. Apply cosmetics → single `style:` commit
-4. Run tests once
-5. Push all together
 
 ## Pre-Merge Checklist
 
@@ -189,11 +173,10 @@ gh api repos/$REPO/pulls/$PR/comments \
 - **ALWAYS** reply to resolved threads using standard templates
 - **ALWAYS** submit formal review after addressing all comments
 - **NEVER** skip HIGH/CRITICAL comments without explicit user approval
-- **Functional fixes** → separate commits (one per fix)
-- **Cosmetic fixes** → batch into single `style:` commit
+- **One commit per review round**, split only for unrelated work
 
 ## Related Skills
 
 - **git-commit** - Commit message format and conventions
-- **pr-merge** - Execute merge after review is complete
-- **pr-create** - For creating PRs
+- **github-pr-merge** - Execute merge after review is complete
+- **github-pr-creation** - For creating PRs

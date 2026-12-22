@@ -179,6 +179,6 @@ Refs: Task 8
 
 ## Related Skills
 
-- **pr-review** - For resolving review comments before merge
-- **pr-create** - For creating PRs
+- **github-pr-review** - For resolving review comments before merge
+- **github-pr-creation** - For creating PRs
 - **git-commit** - For commit message format

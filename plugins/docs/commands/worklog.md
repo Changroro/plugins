@@ -1,5 +1,5 @@
 ---
-description: Launch daily-work-writer agent to generate work logs with interactive input collection
+description: Launch worklog-writer agent to generate work logs with interactive input collection
 allowed-tools:
   - Read
   - Write
@@ -134,13 +134,13 @@ This will return a list of dates (e.g., 2025-01-05, 2025-01-07, 2025-01-08).
 
 Store these as `{dates_with_commits}` - an array of date strings.
 
-**CRITICAL**: You will launch **ONE agent per date** that has commits. All agents will run in parallel.
+You will launch **ONE agent per date** that has commits. All agents will run in parallel.
 
 ## Step 5: Launch One Agent Per Date
 
-**CRITICAL**: Launch **ONE agent per date** that has commits. All agents run in parallel.
+Launch **ONE agent per date** that has commits. All agents run in parallel.
 
-For each date in `{dates_with_commits}`, launch a Task tool with subagent_type='worklog-writer':
+For each date in `{dates_with_commits}`, use the Agent tool with subagent_type='worklog-writer':
 
 **Prompt format for EACH agent:**
 ```
@@ -183,8 +183,8 @@ Task 3:
 - prompt: "프로젝트 경로: /home/user/myproject\n프로젝트 이름: myproject\n출력 경로: ~/Documents/docs/daily_work/\n날짜: 2025-01-08\n월: 2025-01\n추가 컨텍스트: [context]"
 ```
 
-**IMPORTANT**:
-- Launch all agents in parallel using multiple Task tool calls in a single response message
+**Note**:
+- Launch all agents in parallel using multiple Agent tool calls in a single response message
 - Each agent has Bash tool access defined in its agent file (tools: Bash, ...)
 - Each agent handles exactly ONE date
 - Agent will automatically calculate month range for git log

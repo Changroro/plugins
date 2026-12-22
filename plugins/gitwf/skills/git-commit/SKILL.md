@@ -247,7 +247,7 @@ EOF
 ## Subject Line Rules
 
 - **DO**: Use imperative mood ("add", "fix", "change")
-- **DO**: Keep under 50 characters
+- **DO**: Keep the whole first line within 72 characters
 - **DO**: Start lowercase after colon
 - **DON'T**: End with period
 - **DON'T**: Use vague words ("update", "improve", "change stuff")
@@ -332,19 +332,6 @@ git log --oneline -5
 - If recent commits are `"✨ feat: 로그인 기능 추가"` → Write in Korean
 - If recent commits are `"✨ feat: add login feature"` → Write in English
 
-## Important Rules
+## Never Stage
 
-- **ALWAYS** check recent commit history to determine commit message language
-- **ALWAYS** check project conventions before committing
-- **ALWAYS** review staged changes before committing
-- **ALWAYS** commit per task/request (one commit), not per file or per change-type; combine when in doubt
-- **ALWAYS** apply the Git Identity section before the first commit in a repository
-- **ALWAYS** write result-oriented messages (final changes only)
-- **ALWAYS** use imperative mood in subject ("add", not "added")
-- **ALWAYS** include appropriate emoji at the start
-- **ALWAYS** keep first line ≤ 72 characters
-- **ALWAYS** use HEREDOC for multi-line messages
-- **NEVER** stage secrets, credentials, or large binaries
-- **NEVER** use vague subjects ("fix bug", "update code")
-- **NEVER** list process steps in commit message
-- **NEVER** end subject with period
+Secrets, credentials, or large binaries.

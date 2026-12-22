@@ -66,7 +66,7 @@ multiSelect: false
 
 ## Step 3: Launch Agent
 
-After collecting all inputs, use the Task tool with subagent_type='portfolio-writer':
+After collecting all inputs, use the Agent tool with subagent_type='portfolio-writer':
 
 **Prompt format for agent:**
 ```
