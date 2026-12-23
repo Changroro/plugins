@@ -103,6 +103,14 @@
       ]
     },
     {
+      "name": "system-checkup",
+      "source": "./plugins/system-checkup",
+      "description": "PC·서버 점검 - 용량, 메모리·CPU·GPU, 보안, 잔여물, 상태를 실측해 보고하고 고른 것만 정리 (Linux·macOS, SSH 원격 서버)",
+      "author": { "name": "ChangRoro" },
+      "category": "productivity",
+      "tags": ["system", "disk", "cleanup", "memory", "security", "docker", "korean"]
+    },
+    {
       "name": "pencil",
       "source": "./plugins/pencil",
       "description": "pen.dev(Pencil) 디자인 MCP 서버 — 꺼 둔 채 설치하고 필요할 때만 켠다",

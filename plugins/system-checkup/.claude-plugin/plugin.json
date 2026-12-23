@@ -1,0 +1,10 @@
+{
+  "name": "system-checkup",
+  "description": "PC·서버 점검 - 용량, 메모리·CPU·GPU, 보안, 잔여물, 상태를 실측해 보고하고 고른 것만 정리 (Linux·macOS, SSH 원격 서버)",
+  "version": "0.1.0",
+  "author": {
+    "name": "ChangRoro",
+    "url": "https://github.com/Changroro"
+  },
+  "keywords": ["system", "disk", "cleanup", "memory", "security", "docker", "linux", "macos", "korean"]
+}
