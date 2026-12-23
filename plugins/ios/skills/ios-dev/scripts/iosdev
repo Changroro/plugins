@@ -259,20 +259,24 @@ open_project() {
 # 앱 하나에 시뮬레이터 하나. 없으면 만들고 SimSlim 을 적용한다.
 open_simulator() {
   need_tool simslim "brew install mobai-app/tap/simslim"
-  local sim type runtime profile p
+  local sim type runtime profile p slimmed=0
   sim=$(cfg SIMULATOR); sim=${sim:-$scheme}
   udid=$(xcrun simctl list devices available -j | jq -r --arg n "$sim" '.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name == $n) | .udid')
+  [ "$(printf '%s\n' "$udid" | wc -l)" -eq 1 ] || die "이름이 '$sim' 인 시뮬레이터가 여럿입니다. .iosdev 에 SIMULATOR 를 적으세요."
   if [ -z "$udid" ]; then
     type=$(cfg DEVICE_TYPE)
     [ -n "$type" ] || type=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone [0-9]+ Pro$"))] | max_by(.name | capture("(?<n>[0-9]+)").n | tonumber) | .name')
     runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.identifier | test("iOS")))] | max_by(.version | split(".") | map(tonumber)) | .identifier')
     say "시뮬레이터 '$sim' 을 만듭니다 ($type)"
     udid=$(xcrun simctl create "$sim" "$type" "$runtime")
+  else
+    # 상태는 켜져 있어야 읽힌다. 이미 줄여 둔 시뮬레이터는 누가 일부러 맞춘 것일 수 있어 건드리지 않는다.
+    simslim status "$udid" >/dev/null 2>&1 || simslim boot "$udid" >&2
+    slimmed=$(simslim status "$udid" --json | jq '.managedDisabled // 0')
   fi
-  [ "$(printf '%s\n' "$udid" | wc -l)" -eq 1 ] || die "이름이 '$sim' 인 시뮬레이터가 여럿입니다. .iosdev 에 SIMULATOR 를 적으세요."
   profile=$(cfg SIMSLIM_PROFILE)
   if [ -z "$profile" ]; then for p in simslim.json scripts/simslim.json; do [ -f "$p" ] && profile=$p; done; fi
-  if ! simslim verify "$udid" ${profile:+--profile "$profile"} >/dev/null 2>&1; then
+  if [ "$slimmed" -eq 0 ]; then
     say "SimSlim 적용"
     simslim on "$udid" ${profile:+--profile "$profile"} >&2
   fi

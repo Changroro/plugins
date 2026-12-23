@@ -195,6 +195,50 @@ class IosdevSetupOnMacTest(unittest.TestCase):
         self.assertIn("-downloadPlatform iOS", (self.home / "xcodebuild").read_text())
 
 
+class IosdevSimulatorTest(unittest.TestCase):
+    """이미 있는 시뮬레이터의 SimSlim 설정을 언제 바꾸는지 본다."""
+
+    def slim_calls(self, disabled, exists=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "bin").mkdir()
+            app = home / "MyApp"
+            (app / "MyApp.xcodeproj").mkdir(parents=True)
+            devices = [{"name": "MyApp", "udid": "U1"}] if exists else []
+            runtime = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+            (home / "devices").write_text(json.dumps({"devices": {runtime: devices}}))
+            (home / "types").write_text(json.dumps({"devicetypes": [{"name": "iPhone 17 Pro"}]}))
+            (home / "runtimes").write_text(
+                json.dumps({"runtimes": [{"isAvailable": True, "identifier": runtime, "version": "27.0"}]})
+            )
+            for name, body in {
+                "uname": "echo Darwin",
+                "lockf": 'while [ "${1#-}" != "$1" ]; do [ "$1" != -t ] || shift; shift; done; shift; exec "$@"',
+                "xcodebuild": """echo '{"project":{"schemes":["MyApp"]}}'""",
+                "xcrun": 'case "$*" in *"list devices "*) cat "$HOME/devices" ;; *devicetypes*) cat "$HOME/types" ;;'
+                ' *runtimes*) cat "$HOME/runtimes" ;; *create*) echo U2 ;; esac',
+                "simslim": 'echo "$*" >>"$HOME/slim"; case $1 in verify) exit 1 ;;'
+                f""" status) echo '{{"managedDisabled": {disabled}}}' ;; esac""",
+                "npx": "exit 0",
+                "mobilebuildmcp": "exit 0",
+            }.items():
+                (home / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
+                (home / "bin" / name).chmod(0o755)
+            env = {"HOME": str(home), "PATH": f"{home}/bin:{os.environ['PATH']}", "LANG": "C.UTF-8"}
+            result = subprocess.run([str(IOSDEV), "build"], cwd=app, env=env, capture_output=True, text=True)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return [line for line in (home / "slim").read_text().splitlines() if line.startswith("on ")]
+
+    def test_leaves_a_simulator_someone_already_slimmed(self):
+        self.assertEqual([], self.slim_calls(disabled=111))
+
+    def test_slims_a_stock_simulator(self):
+        self.assertEqual(["on U1"], self.slim_calls(disabled=0))
+
+    def test_slims_a_new_simulator(self):
+        self.assertEqual(["on U2"], self.slim_calls(disabled=0, exists=False))
+
+
 class IosPluginTest(unittest.TestCase):
     def test_setup_installs_exactly_the_skills_the_guide_points_to(self):
         skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
