@@ -1,38 +1,223 @@
 import json
 import os
+import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_ROOT = REPO_ROOT / "plugins" / "ios"
+SKILL_ROOT = PLUGIN_ROOT / "skills" / "ios-dev"
+IOSDEV = SKILL_ROOT / "scripts" / "iosdev"
+
+# 마지막 인자가 원격 명령, 그 앞이 호스트다. 점검 요청에는 준비된 값을, 나머지에는 정해 둔 종료 코드를 돌려준다.
+FAKE_SSH = """#!/bin/bash
+cmd=${@: -1}; host=${@: -2:1}
+case $cmd in
+  *__probe*) cat "$FAKE/$host.probe" ;;
+  *__setup*) [ -f "$FAKE/$host.probe" ] || exit 255; echo "$host" >>"$FAKE/prepared"; exit "$(cat "$FAKE/rc")" ;;
+  *bin/iosdev*) echo "$host $cmd" >>"$FAKE/calls"; exit "$(cat "$FAKE/rc")" ;;
+esac
+"""
 
 
-class IosDevContractTest(unittest.TestCase):
-    def test_skill_routes_through_xcode_bridge_device_hub_and_asc(self):
-        skill = (PLUGIN_ROOT / "skills" / "ios-dev" / "SKILL.md").read_text(encoding="utf-8")
+class IosdevFromAnotherPcTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.fake = self.home / "fake"
+        self.app = self.home / "MyApp"
+        bin_dir = self.home / "bin"
+        for d in (self.fake, self.app, bin_dir, self.home / ".config/iosdev"):
+            d.mkdir(parents=True)
+        for name, body in {
+            "ssh": FAKE_SSH,
+            "rsync": '#!/bin/bash\necho "$*" >>"$FAKE/rsync"\n',
+            "uname": "#!/bin/bash\necho Linux\n",
+            "npx": '#!/bin/bash\necho "$*" >>"$FAKE/npx"\n',
+        }.items():
+            (bin_dir / name).write_text(body)
+            (bin_dir / name).chmod(0o755)
+        (self.home / ".config/iosdev/config").write_text('MACS="busy idle off"\n')
+        (self.app / "project.yml").write_text('settings:\n  MARKETING_VERSION: "1.2.9"\n')
+        self.set_mac("busy", 400)
+        self.set_mac("idle", 30)
+        (self.fake / "rc").write_text("0")
+        self.env = {
+            "HOME": str(self.home),
+            "FAKE": str(self.fake),
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "LANG": "C.UTF-8",
+        }
 
+    def set_mac(self, name, load, free=50, phone=""):
+        (self.fake / f"{name}.probe").write_text(f"{load}\t{free}\t{phone}\n")
+
+    def iosdev(self, *args, **env):
+        return subprocess.run(
+            [str(IOSDEV), *args], cwd=self.app, env=self.env | env, capture_output=True, text=True
+        )
+
+    def used_macs(self):
+        return [line.split()[0] for line in (self.fake / "calls").read_text().splitlines()]
+
+    def test_picks_the_least_busy_mac_that_is_on(self):
+        result = self.iosdev("build")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["idle"], self.used_macs())
+        self.assertIn("off: 연결 안 됨", result.stderr)
+
+    def test_keeps_the_last_mac_until_it_gets_busy(self):
+        self.iosdev("build")
+        self.set_mac("busy", 5)
+        self.set_mac("idle", 140)
+        self.iosdev("build")
+        self.set_mac("idle", 160)
+        self.iosdev("build")
+        self.assertEqual(["idle", "idle", "busy"], self.used_macs())
+
+    def test_skips_a_mac_with_a_full_disk(self):
+        self.set_mac("idle", 30, free=9)
+        self.iosdev("build")
+        self.assertEqual(["busy"], self.used_macs())
+
+    def test_device_goes_to_the_mac_with_the_iphone(self):
+        self.assertNotEqual(0, self.iosdev("device").returncode)
+        self.set_mac("busy", 400, phone="My iPhone")
+        self.assertEqual(0, self.iosdev("device").returncode)
+        self.assertEqual(["busy"], self.used_macs())
+
+    def test_never_sends_secrets_or_generated_projects(self):
+        self.iosdev("build")
+        sent = next(line for line in (self.fake / "rsync").read_text().splitlines() if "--delete" in line)
+        for pattern in (".git", ".env*", "*.p8", "*.p12", "*.xcodeproj"):
+            self.assertIn(f"--exclude {pattern} ", sent)
+
+    def test_leaves_out_folders_git_ignores_unless_asked(self):
+        subprocess.run(["git", "init", "-q", "."], cwd=self.app, check=True)
+        (self.app / ".gitignore").write_text("backups/\nvendor/\nLocal.plist\n")
+        for name in ("backups", "vendor"):
+            (self.app / name).mkdir()
+            (self.app / name / "x").write_text("x")
+        (self.app / "Local.plist").write_text("x")
+        (self.app / ".iosdev").write_text("SYNC_INCLUDE=vendor\n")
+        self.iosdev("build")
+        sent = next(line for line in (self.fake / "rsync").read_text().splitlines() if "--delete" in line)
+        self.assertIn("--exclude /backups/", sent)
+        self.assertNotIn("vendor", sent)
+        self.assertNotIn("Local.plist", sent)
+
+    def test_version_is_written_only_after_a_successful_upload(self):
+        project = self.app / "project.yml"
+        (self.fake / "rc").write_text("1")
+        self.assertNotEqual(0, self.iosdev("testflight").returncode)
+        self.assertIn('"1.2.9"', project.read_text())
+        (self.fake / "rc").write_text("0")
+        self.assertEqual(0, self.iosdev("testflight", "--dry-run").returncode)
+        self.assertIn('"1.2.9"', project.read_text())
+        self.assertEqual(0, self.iosdev("testflight").returncode)
+        self.assertIn('"1.2.10"', project.read_text())
+        self.assertEqual(0, self.iosdev("testflight", "minor").returncode)
+        self.assertIn('"1.3.0"', project.read_text())
+
+    def test_explains_what_is_missing(self):
+        (self.home / ".config/iosdev/config").unlink()
+        self.assertIn("MACS=", self.iosdev("build").stderr)
+        (self.app / "project.yml").unlink()
+        self.assertIn("Xcode 프로젝트를 찾지 못했습니다", self.iosdev("build").stderr)
+
+
+    def test_setup_remembers_the_macs_and_installs_only_missing_skills(self):
+        config = self.home / ".config/iosdev/config"
+        config.write_text('DEVICE_TYPE="iPhone 17"\nMACS="old"\n')
+        (self.home / ".claude/skills/swiftui-pro").mkdir(parents=True)
+        result = self.iosdev("setup", "busy", "idle")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual('DEVICE_TYPE="iPhone 17"\nMACS="busy idle"\n', config.read_text())
+        self.assertEqual(["busy", "idle"], (self.fake / "prepared").read_text().split())
+        installed = (self.fake / "npx").read_text()
+        self.assertIn("storekit", installed)
+        self.assertNotIn("swiftui-pro", installed)
+        self.assertNotIn("codex", installed)
+
+    def test_setup_fails_until_the_user_has_done_their_part(self):
+        (self.home / ".claude").mkdir()
+        result = self.iosdev("setup", "off")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("ssh off", result.stdout)
+        (self.fake / "rc").write_text("1")
+        self.assertNotEqual(0, self.iosdev("setup", "idle").returncode)
+
+
+class IosdevSetupOnMacTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.bin = self.home / "bin"
+        self.bin.mkdir()
+        (self.home / ".claude").mkdir()
+        self.command("uname", "echo Darwin")
+        self.command("npx", "exit 0")
+        self.command("xcrun", "echo 'iOS 27.0 (27.0)'")
+
+    def command(self, name, body):
+        (self.bin / name).write_text(f"#!/bin/bash\n{body}\n")
+        (self.bin / name).chmod(0o755)
+
+    def setup_mac(self):
+        env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "LANG": "C.UTF-8"}
+        return subprocess.run([str(IOSDEV), "setup"], cwd=self.home, env=env, capture_output=True, text=True)
+
+    def test_bare_mac_lists_what_only_the_user_can_do(self):
+        self.command("xcodebuild", "exit 1")
+        result = self.setup_mac()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Xcode 설치", result.stdout)
+        self.assertIn("Homebrew 설치", result.stdout)
+        self.assertNotIn("준비됨\n  TestFlight", result.stdout)
+
+    def test_installs_missing_tools(self):
+        self.command("xcodebuild", "exit 0")
+        self.command("brew", f'echo "$*" >>"{self.home}/brew"')
+        result = self.setup_mac()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("mobai-app/tap/simslim", (self.home / "brew").read_text())
+        self.assertIn("빌드와 시뮬레이터: 준비됨", result.stdout)
+
+    def test_downloads_the_simulator_when_there_is_none(self):
+        self.command("xcodebuild", f'echo "$*" >>"{self.home}/xcodebuild"')
+        self.command("xcrun", "echo '== Runtimes =='")
+        self.command("brew", "exit 0")
+        self.setup_mac()
+        self.assertIn("-downloadPlatform iOS", (self.home / "xcodebuild").read_text())
+
+
+class IosPluginTest(unittest.TestCase):
+    def test_setup_installs_exactly_the_skills_the_guide_points_to(self):
+        skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+        table = skill.split("## Which skill to load for what")[1].split("When a loaded skill")[0]
+        guide = set(re.findall(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`", table)) - {"iosdev"}
+        lines = (SKILL_ROOT / "scripts" / "skills.txt").read_text().splitlines()
+        self.assertEqual({name for line in lines for name in line.split()[1:]}, guide)
+
+    def test_skill_links_resolve(self):
+        skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("name: ios-dev", skill)
-        self.assertIn("claude mcp add -s project xcode -- xcrun mcpbridge", skill)
-        self.assertIn("Never open `Simulator.app`", skill)
-        self.assertIn("simslim verify", skill)
-        self.assertIn("only with the user's approval", skill)
-        self.assertIn("iPhone Mirroring", skill)
-        self.assertIn("asc publish appstore", skill)
-        self.assertIn("--unsafe-always-allow-all-agents", skill)
+        self.assertIn("references/setup.md", skill)
+        self.assertTrue((SKILL_ROOT / "references" / "setup.md").is_file())
+        self.assertTrue(os.access(IOSDEV, os.X_OK))
 
     def test_codex_adapter_points_to_canonical_skill(self):
-        canonical = PLUGIN_ROOT / "skills" / "ios-dev"
         adapter = PLUGIN_ROOT / "codex" / "ios-dev"
-
         self.assertTrue(adapter.is_symlink())
-        self.assertEqual(canonical, Path(os.path.realpath(adapter)))
+        self.assertEqual(SKILL_ROOT, Path(os.path.realpath(adapter)))
 
     def test_plugin_is_registered_in_marketplace(self):
-        manifest = json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         marketplace = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
         entry = next(p for p in marketplace["plugins"] if p["name"] == "ios")
-
-        self.assertEqual("1.0.0", manifest["version"])
         self.assertEqual("./plugins/ios", entry["source"])
 
 

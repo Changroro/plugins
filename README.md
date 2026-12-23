@@ -31,7 +31,7 @@ Claude Code에서 마켓플레이스를 등록하고 필요한 플러그인만 �
 | **docs** | README, 세션 인계, 프로젝트 기억 재구성, 터미널 녹화 | [README](plugins/docs/README.md) |
 | **gitwf** | Conventional Commits 커밋, PR 생성·리뷰 대응·병합 | [README](plugins/gitwf/README.md) |
 | **jobs** | 공고 분석, 기업 리서치, 자소서 작성·퇴고, 면접 준비 | [README](plugins/jobs/README.md) |
-| **ios** | Xcode MCP로 빌드·테스트·디버그, 기기 검증, App Store 배포 | [README](plugins/ios/README.md) |
+| **ios** | 맥이나 SSH로 닿는 다른 PC에서 명령 하나로 iOS 빌드, 화면 확인, 아이폰 설치, TestFlight | [README](plugins/ios/README.md) |
 | **system-checkup** | PC·서버의 용량·메모리·보안·잔여물·상태를 실측하고 고른 것만 정리 | [README](plugins/system-checkup/README.md) |
 | **project-rename** | asm 기반 mv-session 세션 이동 · cp-session 세션 복사 · mv-project 프로젝트·세션 전체 이전 | [README](plugins/project-rename/README.md) |
 | [**find-me**](https://github.com/Changroro/find-me) | 개인 프롬프트로 대화 속 자기 발견과 맥락 기록 | [README](https://github.com/Changroro/find-me/blob/main/README.md) |
@@ -52,7 +52,7 @@ Claude Code에서는 `/플러그인:이름`, Codex에 설치한 스킬은 `$플�
 | 기본 사용 | Claude Code와 플러그인 설치 기능 |
 | GitHub PR | Git, GitHub CLI(`gh`), 저장소 접근 인증 |
 | 터미널 영상 | VHS, ttyd, ffmpeg |
-| iOS 개발 | 스킬이 지정한 macOS·Xcode 환경, Xcode MCP, SimSlim, 배포 시 `asc` |
+| iOS 개발 | Xcode 27 이상인 맥(또는 SSH로 닿는 맥), Node, SimSlim, 배포 시 `asc` |
 | 시스템 점검 | macOS, Ubuntu, Rocky Linux 8·9. 원격 서버는 SSH 키 접속 |
 | 프로젝트·세션 이관 | Linux, `uv`, Python 3.11; Codex 이관 시 실제 상태 DB 경로 |
 

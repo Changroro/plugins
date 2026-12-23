@@ -1,81 +1,74 @@
 # ios
 
-**Xcode의 빌드·테스트·디버그 도구를 에이전트에 연결하고 기기 검증과 App Store 배포까지 진행합니다.**
+**iOS 앱의 빌드, 화면 확인, 아이폰 설치, TestFlight 배포를 명령 하나로 처리합니다.**
 
 [마켓플레이스](../../README.md) · [플러그인 소스](.)
 
 ## 소개
 
-네이티브 iOS·Swift 프로젝트를 위한 `ios-dev` 스킬입니다. 빌드·테스트·화면 조작·디버그는 MobileBuildMCP(Xcode 승인 불필요), 미리보기 같은 Xcode 전용 기능은 Xcode MCP 브리지, 시뮬레이터 관리는 SimSlim, 배포는 `asc` CLI로 연결합니다.
+네이티브 iOS·Swift 프로젝트를 위한 `ios-dev` 스킬과 `iosdev` 명령입니다. MobileBuildMCP, SimSlim, XcodeGen, devicectl, asc를 정해진 순서로 묶어서 부르므로 에이전트가 매번 절차를 새로 짜지 않습니다. SwiftUI, 결제, 위젯, 심사처럼 전문 지식이 필요한 일에는 다른 개발자들이 공개한 스킬 가운데 맞는 것을 골라 씁니다. 사람이 터미널에서 직접 써도 똑같이 동작합니다.
 
-## 필요한 환경
-
-| 용도 | 스킬이 요구하는 환경 |
+| 작업하는 곳 | 동작 |
 |---|---|
-| 개발 | Apple Silicon, macOS 26.6+, Xcode 27+ |
-| 빌드·테스트 | MobileBuildMCP(`npx -y mobilebuildmcp@latest mcp`), Node 18+ |
-| Xcode 전용 기능 | Xcode Settings → Intelligence → Model Context Protocol → Allow External Agents to Use Xcode Tools 를 Always 또는 While Xcode is Open 으로 |
-| 빌드 최적화 | 프로젝트마다 처음 한 번 `xcode-build-orchestrator` 스킬(측정 결과 `.build-benchmark/`는 git 제외) |
-| 시뮬레이터 | Device Hub, SimSlim과 프로젝트별 프로필 |
-| 실기기 | 기기 연결·Developer Mode, 사용자가 연 iPhone Mirroring |
-| 배포 | `asc`, App Store Connect 인증, 서명·프로비저닝 환경 |
+| 맥북 | 그 자리에서 빌드 |
+| SSH로 맥에 닿는 다른 PC | 켜져 있는 맥 중 한가한 쪽에 소스를 보내 빌드하고 화면을 가져옴 |
+| SSH로 접속한 맥 안 | 맥에서와 같음. 서명은 전용 키체인 사용 |
 
-이 표는 [현재 스킬의 실행 조건](skills/ios-dev/SKILL.md)입니다.
-
-## 설치와 Xcode 연결
-
-Claude Code에서 설치합니다.
+## 설치
 
 ```text
 /plugin marketplace add Changroro/plugins
 /plugin install ios@changroro
 ```
 
-프로젝트 디렉터리에서 브리지를 확인하고 등록합니다.
-
-```bash
-xcrun --find mcpbridge
-claude mcp add -s project xcode -- xcrun mcpbridge
-```
-
-Codex는 `codex mcp add xcode -- xcrun mcpbridge`로 등록합니다. Claude의 프로젝트 스코프와 달리 Codex 등록은 전역 설정에 반영됩니다.
-
 ```text
 /ios:ios-dev
-현재 프로젝트를 빌드하고 테스트 실패 원인을 확인해줘.
+이 앱 빌드해서 화면 보여줘.
 ```
 
 Codex에 설치한 스킬 호출은 `$ios:ios-dev`입니다.
 
-## 개발과 검증
+## 새 맥 준비
 
-| 단계 | 처리 내용 |
+"새 맥 준비해줘"라고 하면 에이전트가 `iosdev setup`을 실행합니다.
+
+| 준비물 | 누가 |
 |---|---|
-| 빌드·테스트 | Xcode 도구로 빌드, XCTest·Swift Testing 실행, 진단 확인 |
-| 디버그 | 스킴·대상·빌드 설정 확인, 디버거와 콘솔 사용 |
-| UI 확인 | SwiftUI preview 또는 기기 도구의 스크린샷·계층 확인 |
-| 시뮬레이터 | Device Hub 관리, `simslim verify`로 프로필과 차이 확인 |
-| 실기기 | 사용자 승인 뒤 설치·실행, iPhone Mirroring과 콘솔로 검증 |
+| Xcode, [Homebrew](https://brew.sh) | 직접 설치 |
+| 빌드 도구(Node, jq, XcodeGen, asc, SimSlim), iOS 시뮬레이터, 함께 쓰는 스킬 | `iosdev setup` |
+| TestFlight용 인증 키와 서명 키체인 | [설정 문서](skills/ios-dev/references/setup.md)를 보고 한 번 |
 
-```text
-Xcode MCP 연결 → 빌드·테스트·디버그 → 시뮬레이터·실기기 검증 → 배포
-```
+맥이 아닌 PC에서는 처음 한 번 `iosdev setup <맥의 SSH 이름>`으로 빌드에 쓸 맥을 적습니다. 이미 있는 도구와 스킬은 건드리지 않습니다.
 
-일반 개발 흐름은 Xcode MCP를 사용합니다. 스크립트·CI 경로 또는 설명된 브리지 부재 상황의 `xcodebuild` 사용 조건은 스킬을 따릅니다.
+## 명령
 
-## App Store 배포
+| 하려는 일 | 명령 |
+|---|---|
+| 새 맥이나 PC 준비 | `iosdev setup` |
+| 맥 상태와 빠진 준비물 확인 | `iosdev status` |
+| 빌드 | `iosdev build` |
+| 시뮬레이터에 띄우고 화면 찍기 | `iosdev run` |
+| 테스트 | `iosdev test` |
+| 화면 읽기와 조작 | `iosdev ui snapshot-ui`, `iosdev ui tap --element-ref e3` |
+| 연결된 아이폰에 설치 | `iosdev device` |
+| TestFlight 업로드 | `iosdev testflight`, 업로드 직전까지만 `--dry-run` |
+| 맥에 만든 사본과 산출물 삭제 | `iosdev clean` |
 
-```bash
-brew install asc
-asc auth status --validate
-asc doctor
-```
+## 동작 방식
 
-인증은 사용자가 직접 준비합니다. `asc`로 archive·export 후 TestFlight 업로드 또는 App Store 심사 제출을 진행합니다. 심사 제출 전 앱·버전·빌드·릴리스 노트를 제시하고 확인받으며 게시한 빌드는 태그와 사용자용 변경 기록을 남깁니다.
+- **맥 한 대에서 빌드는 하나씩** 돌고 나머지는 기다립니다.
+- **앱마다 시뮬레이터 하나**를 만들어 SimSlim을 적용하고 계속 씁니다.
+- 다른 PC에서 보낸 소스와 빌드 산출물은 맥의 `~/.iosdev`에만 둡니다. 맥에 있는 원래 프로젝트 폴더는 건드리지 않습니다.
+- TestFlight에 올릴 때 앱 버전과 빌드 번호를 함께 올립니다. 소스의 버전은 업로드가 끝난 뒤에 바뀝니다.
+- 프로젝트마다 다른 값은 프로젝트의 `.iosdev` 파일에 적습니다. 대부분은 필요 없습니다.
+
+## 함께 쓰는 스킬
+
+어떤 일에 어떤 스킬을 쓰는지는 [스킬 문서의 표](skills/ios-dev/SKILL.md#which-skill-to-load-for-what)에, 설치하는 목록과 출처는 [skills.txt](skills/ios-dev/scripts/skills.txt)에 있습니다. 표에 없는 Apple 기능은 필요할 때 하나씩 설치합니다.
 
 ## 지원 범위
 
-macOS의 네이티브 iOS 환경을 대상으로 합니다. 실기기 설치·실행, 시뮬레이터 데이터 영구 삭제, App Store 제출은 각각 승인 절차가 있습니다. 사이드로드·크로스플랫폼 전환은 별도의 선택입니다.
+Xcode 27 이상, Apple Silicon 맥의 네이티브 앱을 대상으로 합니다. Unity·Flutter·React Native 프로젝트는 지원하지 않습니다. 아이폰 설치와 App Store 심사 제출은 사용자 승인을 받습니다.
 
 ## 라이선스
 
