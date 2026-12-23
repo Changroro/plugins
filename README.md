@@ -3,7 +3,7 @@
 **문서 작성부터 커밋, 채용 지원, 프로젝트 이관까지. 반복하는 작업을 에이전트에게 맡깁니다.**
 
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
-[![Plugins](https://img.shields.io/badge/Plugins-12-green?style=flat-square)](#플러그인)
+[![Plugins](https://img.shields.io/badge/Plugins-11-green?style=flat-square)](#플러그인)
 
 창로로의 개인 워크플로를 모은 Claude Code 플러그인 마켓플레이스입니다. 각 플러그인은 작업 순서, 확인할 근거, 결과물 형식을 스킬과 명령으로 제공합니다. Codex에서도 사용하는 스킬이 있으며, 필요한 도구와 지원 범위는 개별 문서에서 확인할 수 있습니다.
 
@@ -28,14 +28,13 @@ Claude Code에서 마켓플레이스를 등록하고 필요한 플러그인만 �
 | **file-dock** | Mod: Claude가 말한 파일·링크·붙여넣은 이미지를 FileDock 패널에 쌓고 바로 열기, 메모 남기기 | [README](plugins/file-dock/README.md) |
 | **changroro-room** | Mod: 데스크톱 앱 대화 뒤에 흑백 도트 책상, 시계·컨텍스트·캐시와 Claude가 채우는 오늘 할 일 보드 | [README](plugins/changroro-room/README.md) |
 | **attention-ko** | ADHD 친화 한국어 출력 스타일, 진행 멘트까지 한국어 고정 | [README](plugins/attention-ko/README.md) |
-| **docs** | 블로그·일지·포트폴리오·README, 세션 인계, 터미널 녹화 | [README](plugins/docs/README.md) |
+| **docs** | README, 세션 인계, 프로젝트 기억 재구성, 터미널 녹화 | [README](plugins/docs/README.md) |
 | **gitwf** | Conventional Commits 커밋, PR 생성·리뷰 대응·병합 | [README](plugins/gitwf/README.md) |
 | **jobs** | 공고 분석, 기업 리서치, 자소서 작성·퇴고, 면접 준비 | [README](plugins/jobs/README.md) |
 | **ios** | Xcode MCP로 빌드·테스트·디버그, 기기 검증, App Store 배포 | [README](plugins/ios/README.md) |
 | **system-checkup** | PC·서버의 용량·메모리·보안·잔여물·상태를 실측하고 고른 것만 정리 | [README](plugins/system-checkup/README.md) |
 | **project-rename** | asm 기반 mv-session 세션 이동 · cp-session 세션 복사 · mv-project 프로젝트·세션 전체 이전 | [README](plugins/project-rename/README.md) |
 | [**find-me**](https://github.com/Changroro/find-me) | 개인 프롬프트로 대화 속 자기 발견과 맥락 기록 | [README](https://github.com/Changroro/find-me/blob/main/README.md) |
-| [**imhuman**](https://github.com/Changroro/imhuman) | 내용을 유지하면서 한글의 AI 문체 탐지·윤문 | [README](https://github.com/Changroro/imhuman/blob/main/README.md) |
 | [**code-video**](https://github.com/Changroro/code-video) | 주제를 조사하고 디자인에 맞춰 코드로 MP4 홍보 영상 제작 | [README](https://github.com/Changroro/code-video/blob/main/README.md) |
 
 ## 사용 방식

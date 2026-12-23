@@ -596,11 +596,11 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("--review-file", handover)
         self.assertIn("--review-file", restart)
 
-    def test_docs_plugin_version_is_4_3_1(self):
+    def test_docs_plugin_version_is_5_0_0(self):
         manifest = REPO_ROOT / "plugins" / "docs" / ".claude-plugin" / "plugin.json"
         payload = json.loads(manifest.read_text(encoding="utf-8"))
 
-        self.assertEqual("4.3.1", payload["version"])
+        self.assertEqual("5.0.0", payload["version"])
 
 
 if __name__ == "__main__":

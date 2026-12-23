@@ -1,24 +1,17 @@
 {
   "name": "docs",
-  "description": "문서 작성 플러그인 - 블로그(Tistory 스타일/로컬 이미지 수집), 업무일지, 개발일지, 포트폴리오, README(배너+스크린샷), 세션 인계",
-  "version": "4.3.1",
+  "description": "문서 작성 플러그인 - README(배너+스크린샷), 세션 인계, 프로젝트 기억 재구성, 터미널 GIF",
+  "version": "5.0.0",
   "author": {
     "name": "ChangRoro",
     "url": "https://github.com/Changroro"
   },
-  "mcpServers": "./../.mcp.json",
   "keywords": [
     "documentation",
-    "blog",
-    "tistory",
-    "local-images",
-    "portfolio",
-    "work-log",
     "readme",
     "banner",
     "screenshots",
     "terminal-gif",
-    "notification",
     "handover",
     "restart",
     "handoff",
