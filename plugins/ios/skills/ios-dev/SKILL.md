@@ -36,6 +36,7 @@ First time on a machine, or when `status` reports something missing: run `iosdev
 | Install and launch on the user's iPhone | `iosdev device [-- app launch args]` |
 | Upload to TestFlight | `iosdev testflight [patch\|minor\|major\|same\|X.Y.Z] [--dry-run]` |
 | Remove what this project left on the Mac | `iosdev clean` |
+| Find build folders no project has used for two weeks | `iosdev clean --old`, delete them with `--yes` |
 
 What it takes care of, so do not redo it by hand:
 
@@ -43,6 +44,8 @@ What it takes care of, so do not redo it by hand:
 - **One simulator per app**, named after the scheme, created when missing and slimmed with SimSlim. Never use or stop another app's simulator.
 - **The same Mac for the next command**, so `ui` and `shot` see what `run` launched, and builds stay incremental. It moves only when that Mac gets busy or goes offline.
 - **Generated projects.** `project.yml` is turned into an Xcode project with XcodeGen on every run. Edit `project.yml`, never the generated project.
+
+- **Its own old builds.** Each build removes what `iosdev` kept for other apps that have not been built for two weeks.
 
 Edit source only in the original project. The copy under `~/.iosdev/` on the Mac is overwritten on every run.
 
@@ -56,6 +59,14 @@ Project-specific values go in an optional `.iosdev` file at the project root (`K
 2. After a change that affects the screen: `iosdev run`, open the screenshot, and look at it. Report overlapping, cropped, or unreadable UI as a bug even when the user did not ask.
 3. Fix the diagnostics a build returns. Do not re-run a build to see whether it passes.
 4. If `iosdev` fails, report its message and fix the cause. Do not fall back to raw `xcodebuild`, `simctl`, or a hand-written signing script.
+
+### Do not leave builds behind
+
+A build folder takes 0.5 to 5 GB, and nothing else ever deletes it.
+
+- Never make a build folder of your own: no `-derivedDataPath`, no `build/` or `DerivedData/` per task, branch, or worktree. `iosdev` keeps one per app and reuses it.
+- When the user is done with an app for now, run `iosdev clean` in it.
+- When `iosdev` warns about low disk space, or the user asks to free space, run `iosdev clean --old`. Show the user the list and run it with `--yes` once they agree. If they pick only some, delete just those folders. It lists only folders Xcode can rebuild; folders that also hold an IPA, an archive, or other files are shown separately and never deleted.
 
 Never open a simulator window (`Simulator.app`, `iosdev mbm simulator open`); the user watches in Device Hub. Never `killall`; stop only processes you started. Do not run an Android emulator and an iOS simulator at the same time on one Mac.
 

@@ -1,7 +1,7 @@
 {
   "name": "ios",
   "description": "iOS 개발 워크플로 - 새 맥 준비부터 빌드·테스트·화면 확인·아이폰 설치·TestFlight까지 명령 하나로. 맥에서도, SSH로 맥에 닿는 다른 PC에서도 동작",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "author": {
     "name": "ChangRoro",
     "url": "https://github.com/Changroro"

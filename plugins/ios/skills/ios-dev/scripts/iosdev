@@ -21,6 +21,7 @@ usage() {
   testflight [patch|minor|major|same|X.Y.Z] [--dry-run]
                                  앱 버전을 올려 TestFlight 에 올린다. --dry-run 은 업로드 직전까지
   clean                          이 프로젝트가 Mac 에 만든 사본과 산출물을 지우고 시뮬레이터를 끈다
+  clean --old [--yes]            모든 프로젝트에서 2주 넘게 안 쓴 Xcode 빌드 폴더를 보여 준다. --yes 는 지운다
 
 설정 (KEY=값, 모두 선택)
   프로젝트의 .iosdev             APP_DIR SCHEME SIMULATOR DEVICE_TYPE SIMSLIM_PROFILE
@@ -100,11 +101,13 @@ iphones() {
   rm -f "$f"
 }
 
+free_gb() { df -Pk "$HOME" | awk 'NR==2 {print int($4 / 1048576)}'; }
+
 # 출력: 코어당 부하(%) <탭> 여유 GB <탭> 연결된 아이폰 이름
 probe() {
   printf '%s\t%s\t%s\n' \
     "$(sysctl -n vm.loadavg | awk -v c="$(sysctl -n hw.ncpu)" '{printf "%d", $2 * 100 / c}')" \
-    "$(df -g "$HOME" | awk 'NR==2 {print $4}')" \
+    "$(free_gb)" \
     "$(iphones | cut -f2 | paste -sd, -)"
 }
 
@@ -125,6 +128,17 @@ mac_status() {
 tools() { echo npx=node jq=jq xcodegen=xcodegen asc=asc simslim=mobai-app/tap/simslim; }
 
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o ControlMaster=auto -o "ControlPath=$HOME/.ssh/iosdev-%C" -o ControlPersist=5m)
+
+# 모든 Mac 에서 같은 일을 동시에 하고 Mac 별로 보여 준다.
+every_mac() {
+  local m list tmp
+  if is_mac; then echo "이 Mac"; main "$@"; return; fi
+  list=$(macs); tmp=$(mktemp -d)
+  for m in $list; do ssh "${ssh_opts[@]}" "$m" "bash -s -- $*" <"$self" >"$tmp/$m" 2>&1 & done
+  wait
+  for m in $list; do echo "$m"; cat "$tmp/$m"; done
+  rm -rf "$tmp"
+}
 
 macs() {
   local m; m=$(read_key "$user_config" MACS)
@@ -148,7 +162,7 @@ pick_mac() {
       [ -s "$tmp/$m" ] || { say "$m: 연결 안 됨"; continue; }
       IFS=$'\t' read -r load free phone <"$tmp/$m"
       say "$m: 부하 코어당 ${load}%, 디스크 여유 ${free}GB${phone:+, 아이폰 $phone}"
-      [ "$free" -ge 10 ] || { say "$m: 디스크가 10GB 미만이라 건너뜁니다"; continue; }
+      [ "$free" -ge 10 ] || { say "$m: 디스크가 10GB 미만이라 건너뜁니다. iosdev clean --old 로 비울 수 있습니다"; continue; }
       [ "$need" != phone ] || [ -n "$phone" ] || continue
       [ "$m" = "$last" ] && [ "$load" -lt 150 ] && load=-1
       if [ "$load" -lt "$best_load" ]; then best=$m; best_load=$load; fi
@@ -202,7 +216,7 @@ remote() {
   case $cmd in ui|shot|mbm|clean) need=same ;; device) need=phone ;; esac
   mac=$(pick_mac $need)
   say "$mac 에서 $cmd"
-  ssh "${ssh_opts[@]}" "$mac" 'mkdir -p ~/.iosdev/bin ~/.iosdev/inbox ~/.iosdev/src ~/.iosdev/out/'"$name"
+  ssh "${ssh_opts[@]}" "$mac" "cd && mkdir -p .iosdev/bin .iosdev/inbox .iosdev/src .iosdev/out/$name .iosdev/work/$name && touch .iosdev/work/$name"
   rsync -az -e "ssh ${ssh_opts[*]}" "$self" "$mac:.iosdev/bin/iosdev"
   [ $need = same ] || send "$mac"
   on_mac "$mac" "$cmd" "$@" || rc=$?
@@ -424,12 +438,66 @@ do_upload() {
   say "올렸습니다: $version ($build)"
 }
 
+# ---------------------------------------------------------------- 안 쓰는 빌드 정리
+
+# 빌드할 때마다, 2주 넘게 안 쓴 다른 앱의 사본과 빌드를 지운다. 모두 iosdev 가 만든 것이라 다시 만들 수 있다.
+# TestFlight 에 올린 파일이 든 artifacts 는 남긴다.
+tidy() {
+  local d n free
+  while IFS= read -r d; do
+    n=$(basename "$d"); say "2주 넘게 안 쓴 빌드를 지웁니다: $n"
+    rm -rf "$d/DerivedData" "$base/src/$n" "$base/inbox/$n" "$base/out/$n"; touch "$d"
+  done < <(find "$base/work" -mindepth 1 -maxdepth 1 -type d -mtime +14)
+  free=$(free_gb)
+  [ "$free" -ge 20 ] || say "이 Mac 의 디스크 여유가 ${free}GB 입니다. iosdev clean --old 로 안 쓰는 빌드 폴더를 찾으세요."
+}
+
+# Xcode 는 빌드 폴더마다 원본 프로젝트와 마지막으로 쓴 때를 info.plist 에 적는다.
+# 출력: 지울 수 있음(old)·다른 파일이 섞임(mixed) <탭> KB <탭> 날짜 <탭> 폴더
+old_builds() {
+  local limit p d used source kind
+  limit=$(perl -MPOSIX -e 'print strftime("%Y-%m-%dT%H:%M:%SZ", gmtime(time - 14 * 86400))')
+  {
+    find "$HOME" -maxdepth 8 \( -path "$HOME/Library" -o -path "$HOME/Pictures" -o -path "$HOME/Music" -o -path "$HOME/Movies" \
+      -o -path "$HOME/.Trash" -o -name node_modules -o -name .git -o -name '*.app' -o -name '*.xcarchive' -o -name '*.noindex' \
+      -o -name SourcePackages -o -name Build \) -prune -o -name info.plist -print 2>/dev/null || true
+    find "$HOME/Library/Developer/Xcode/DerivedData" -maxdepth 2 -name info.plist 2>/dev/null || true
+  } | while IFS= read -r p; do
+    used=$(plutil -extract LastAccessedDate raw -o - "$p" 2>/dev/null) || continue
+    source=$(plutil -extract WorkspacePath raw -o - "$p" 2>/dev/null) || continue
+    [[ $used < $limit ]] || [ ! -e "$source" ] || continue
+    d=$(dirname "$p"); kind=old
+    [ -z "$(find "$d" -mindepth 1 -maxdepth 1 ! -name info.plist ! -name .DS_Store ! -name '*.noindex' ! -name Build ! -name Index \
+      ! -name Logs ! -name SourcePackages ! -name TestResults ! -name SDKExplicitPrecompiledModules
+      find "$d" \( -name '*.ipa' -o -name '*.xcarchive' \) -prune -print)" ] || kind=mixed
+    printf '%s\t%s\t%s\t%s\n' $kind "$(du -sk "$d" | cut -f1)" "${used%T*}" "$d"
+  done | sort -t$'\t' -k1,1r -k2,2nr
+}
+
+clean_old() {
+  local kind kb used d total=0 mixed=0 small=0 gb word=""
+  [ "${1:-}" != --yes ] || word="지움 "
+  while IFS=$'\t' read -r kind kb used d; do
+    gb=$(awk -v k="$kb" 'BEGIN {printf "%.1f", k / 1048576}')
+    if [ "$kind" = mixed ]; then
+      [ $mixed = 1 ] || echo "  지우지 않음(배포본이나 다른 파일이 섞여 있음):"
+      mixed=1; echo "  ${gb}GB  $used  $d"; continue
+    fi
+    [ -z "$word" ] || rm -rf "$d"
+    total=$((total + kb))
+    if [ "$kb" -lt 102400 ]; then small=$((small + 1)); else echo "  $word${gb}GB  $used  $d"; fi
+  done < <(old_builds)
+  [ $small = 0 ] || echo "  ${word}100MB 미만 폴더 ${small}개"
+  echo "  합계 $(awk -v k=$total 'BEGIN {printf "%.1f", k / 1048576}')GB · 디스크 여유 $(free_gb)GB"
+}
+
 run_here() {
   local cmd=$1; shift
-  work="$base/work/$name"; mkdir -p "$work"
+  work="$base/work/$name"; mkdir -p "$work"; touch "$work"
   case $cmd in
     build|run|test|device|__upload)
-      if [ -z "${IOSDEV_LOCKED:-}" ]; then locked "$cmd" "$@"; return; fi ;;
+      if [ -z "${IOSDEV_LOCKED:-}" ]; then locked "$cmd" "$@"; return; fi
+      tidy ;;
   esac
   # 다른 PC 에서 온 소스는 차례가 왔을 때만 빌드 폴더에 옮긴다. 먼저 돌던 빌드의 파일이 도중에 바뀌지 않게 한다.
   from_other_pc=""
@@ -579,7 +647,7 @@ testflight() {
 # ---------------------------------------------------------------- 시작
 
 main() {
-  local cmd=${1:-help} m
+  local cmd=${1:-help}
   [ $# -eq 0 ] || shift
   case $cmd in
     help|-h|--help) usage ;;
@@ -587,16 +655,14 @@ main() {
     __status) mac_status ;;
     __setup) left=""; setup_mac; [ -z "$left" ] ;;
     setup) setup "$@" ;;
-    status)
-      if is_mac; then echo "이 Mac"; mac_status; else
-        local list tmp; list=$(macs); tmp=$(mktemp -d)
-        for m in $list; do ssh "${ssh_opts[@]}" "$m" 'bash -s -- __status' <"$self" >"$tmp/$m" 2>&1 & done
-        wait
-        for m in $list; do echo "$m"; cat "$tmp/$m"; done
-        rm -rf "$tmp"
-      fi ;;
+    status) every_mac __status ;;
+    __clean_old) clean_old "$@" ;;
     testflight) find_project; testflight "$@" ;;
-    build|run|test|shot|ui|mbm|device|clean|__upload) find_project; dispatch "$cmd" "$@" ;;
+    build|run|test|shot|ui|mbm|device|clean|__upload)
+      if [ "$cmd ${1:-}" = "clean --old" ]; then
+        case "${2:-}" in ""|--yes) every_mac __clean_old ${2:+"$2"}; return ;; *) die "모르는 옵션: $2" ;; esac
+      fi
+      find_project; dispatch "$cmd" "$@" ;;
     *) usage >&2; die "모르는 명령: $cmd" ;;
   esac
 }

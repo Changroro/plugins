@@ -3,7 +3,9 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -16,6 +18,7 @@ FAKE_SSH = """#!/bin/bash
 cmd=${@: -1}; host=${@: -2:1}
 case $cmd in
   *__probe*) cat "$FAKE/$host.probe" ;;
+  *__clean_old*) echo "$host ${cmd##*-- }" >>"$FAKE/cleaned" ;;
   *__setup*) [ -f "$FAKE/$host.probe" ] || exit 255; echo "$host" >>"$FAKE/prepared"; exit "$(cat "$FAKE/rc")" ;;
   *bin/iosdev*) echo "$host $cmd" >>"$FAKE/calls"; exit "$(cat "$FAKE/rc")" ;;
 esac
@@ -68,6 +71,12 @@ class IosdevFromAnotherPcTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(["idle"], self.used_macs())
         self.assertIn("off: 연결 안 됨", result.stderr)
+
+    def test_old_builds_are_looked_up_on_every_mac(self):
+        self.assertEqual(0, self.iosdev("clean", "--old", "--yes").returncode)
+        cleaned = sorted((self.fake / "cleaned").read_text().splitlines())
+        self.assertEqual([f"{mac} __clean_old --yes" for mac in ("busy", "idle", "off")], cleaned)
+        self.assertNotEqual(0, self.iosdev("clean", "--old", "--yse").returncode)
 
     def test_keeps_the_last_mac_until_it_gets_busy(self):
         self.iosdev("build")
@@ -198,7 +207,7 @@ class IosdevSetupOnMacTest(unittest.TestCase):
 class IosdevSimulatorTest(unittest.TestCase):
     """이미 있는 시뮬레이터의 SimSlim 설정을 언제 바꾸는지 본다."""
 
-    def slim_calls(self, disabled, exists=True):
+    def slim_calls(self, disabled, exists=True, prepare=None, check=None):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             (home / "bin").mkdir()
@@ -224,9 +233,13 @@ class IosdevSimulatorTest(unittest.TestCase):
             }.items():
                 (home / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
                 (home / "bin" / name).chmod(0o755)
+            if prepare:
+                prepare(home)
             env = {"HOME": str(home), "PATH": f"{home}/bin:{os.environ['PATH']}", "LANG": "C.UTF-8"}
             result = subprocess.run([str(IOSDEV), "build"], cwd=app, env=env, capture_output=True, text=True)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            if check:
+                check(home)
             return [line for line in (home / "slim").read_text().splitlines() if line.startswith("on ")]
 
     def test_leaves_a_simulator_someone_already_slimmed(self):
@@ -237,6 +250,91 @@ class IosdevSimulatorTest(unittest.TestCase):
 
     def test_slims_a_new_simulator(self):
         self.assertEqual(["on U2"], self.slim_calls(disabled=0, exists=False))
+
+    def test_a_build_removes_other_apps_unused_builds(self):
+        def prepare(home):
+            for name, days in (("Old-1", 20), ("New-2", 2)):
+                work = home / ".iosdev/work" / name
+                for folder in (work / "DerivedData", work / "artifacts", home / ".iosdev/src" / name):
+                    folder.mkdir(parents=True)
+                then = time.time() - days * 86400
+                os.utime(work, (then, then))
+
+        def check(home):
+            base = home / ".iosdev"
+            left = sorted(str(p.relative_to(base)) for name in ("Old-1", "New-2") for p in base.glob(f"*/{name}"))
+            self.assertEqual(["src/New-2", "work/New-2", "work/Old-1"], left)
+            self.assertEqual(["artifacts"], [p.name for p in (home / ".iosdev/work/Old-1").iterdir()])
+            self.assertTrue((home / ".iosdev/work/New-2/DerivedData").exists())
+
+        self.slim_calls(disabled=1, prepare=prepare, check=check)
+
+
+class IosdevOldBuildsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        (self.home / "bin").mkdir()
+        for name, body in {
+            "uname": "echo Darwin",
+            # 시험용 info.plist 는 "키=값" 줄로 적는다.
+            "plutil": 'sed -n "s/^$2=//p" "${@: -1}" | grep .',
+        }.items():
+            (self.home / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
+            (self.home / "bin" / name).chmod(0o755)
+        self.source = self.home / "App.xcodeproj"
+        self.source.mkdir()
+
+    def build(self, path, days, *extra, source=None):
+        folder = self.home / path
+        (folder / "Build").mkdir(parents=True)
+        used = datetime.now(timezone.utc) - timedelta(days=days)
+        (folder / "info.plist").write_text(
+            f"LastAccessedDate={used:%Y-%m-%dT%H:%M:%SZ}\nWorkspacePath={source or self.source}\n"
+        )
+        for name in extra:
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text("x")
+        return folder
+
+    def clean_old(self, *args):
+        env = {"HOME": str(self.home), "PATH": f"{self.home}/bin:/usr/bin:/bin", "LANG": "C.UTF-8"}
+        result = subprocess.run(
+            [str(IOSDEV), "clean", "--old", *args], cwd=self.home, env=env, capture_output=True, text=True
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        return result.stdout
+
+    def test_only_shows_until_told_to_delete(self):
+        old = self.build("Project/a/build", 20)
+        recent = self.build("Project/b/build", 3)
+        with (old / "Build/big").open("wb") as big:
+            big.write(os.urandom(1024) * 110_000)
+        self.build("Project/c/build", 20)
+        listed = self.clean_old()
+        self.assertIn(str(old), listed)
+        self.assertIn("100MB 미만 폴더 1개", listed)
+        self.assertNotIn(str(recent), listed)
+        self.assertTrue(old.exists())
+        self.clean_old("--yes")
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
+
+    def test_never_deletes_a_folder_that_holds_anything_else(self):
+        kept = [
+            self.build("Project/a/build", 90, "review.mp4"),
+            self.build("Project/b/build", 90, "Build/App.ipa"),
+            self.build("Project/c/build", 90, "TestFlight/1/App.xcarchive/Info.plist"),
+        ]
+        nested = self.build("Project/a/build/phone", 1)
+        self.clean_old("--yes")
+        self.assertEqual([True] * 4, [folder.exists() for folder in (*kept, nested)])
+
+    def test_finds_default_folder_of_a_deleted_project(self):
+        orphan = self.build("Library/Developer/Xcode/DerivedData/App-abc", 1, source=self.home / "gone.xcodeproj")
+        self.clean_old("--yes")
+        self.assertFalse(orphan.exists())
 
 
 class IosPluginTest(unittest.TestCase):
