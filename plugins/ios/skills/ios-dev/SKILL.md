@@ -41,7 +41,7 @@ First time on a machine, or when `status` reports something missing: run `iosdev
 What it takes care of, so do not redo it by hand:
 
 - **One build per Mac.** Parallel sessions queue instead of overloading it. A waiting command is not stuck.
-- **One simulator per app**, named after the scheme, created when missing and slimmed with SimSlim. Never use or stop another app's simulator.
+- **One simulator per app**, named after the scheme, created when missing and slimmed with SimSlim. Never use or stop another app's simulator. A simulator named with `SIMULATOR` in `.iosdev` belongs to the user: it is never created or shut down.
 - **The same Mac for the next command**, so `ui` and `shot` see what `run` launched, and builds stay incremental. It moves only when that Mac gets busy or goes offline.
 - **Generated projects.** `project.yml` is turned into an Xcode project with XcodeGen on every run. Edit `project.yml`, never the generated project.
 

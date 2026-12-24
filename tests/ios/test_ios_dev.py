@@ -207,7 +207,7 @@ class IosdevSetupOnMacTest(unittest.TestCase):
 class IosdevSimulatorTest(unittest.TestCase):
     """이미 있는 시뮬레이터의 SimSlim 설정을 언제 바꾸는지 본다."""
 
-    def slim_calls(self, disabled, exists=True, prepare=None, check=None):
+    def slim_calls(self, disabled, exists=True, prepare=None, check=None, fails_with=None):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             (home / "bin").mkdir()
@@ -237,6 +237,10 @@ class IosdevSimulatorTest(unittest.TestCase):
                 prepare(home)
             env = {"HOME": str(home), "PATH": f"{home}/bin:{os.environ['PATH']}", "LANG": "C.UTF-8"}
             result = subprocess.run([str(IOSDEV), "build"], cwd=app, env=env, capture_output=True, text=True)
+            if fails_with:
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(fails_with, result.stderr)
+                return []
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             if check:
                 check(home)
@@ -250,6 +254,12 @@ class IosdevSimulatorTest(unittest.TestCase):
 
     def test_slims_a_new_simulator(self):
         self.assertEqual(["on U2"], self.slim_calls(disabled=0, exists=False))
+
+    def test_does_not_create_a_simulator_the_user_named(self):
+        def prepare(home):
+            (home / "MyApp/.iosdev").write_text("SIMULATOR=Shared\n")
+
+        self.slim_calls(disabled=0, prepare=prepare, fails_with="'Shared' 시뮬레이터가 이 Mac 에 없습니다")
 
     def test_a_build_removes_other_apps_unused_builds(self):
         def prepare(home):
@@ -321,6 +331,15 @@ class IosdevOldBuildsTest(unittest.TestCase):
         self.assertFalse(old.exists())
         self.assertTrue(recent.exists())
 
+    def test_deletes_only_what_was_shown(self):
+        old = self.build("Project/a/build", 20)
+        self.assertIn("먼저 실행하세요", self.clean_old("--yes"))
+        self.assertTrue(old.exists())
+        self.clean_old()
+        later = self.build("Project/b/build", 20)
+        self.clean_old("--yes")
+        self.assertEqual([False, True], [old.exists(), later.exists()])
+
     def test_never_deletes_a_folder_that_holds_anything_else(self):
         kept = [
             self.build("Project/a/build", 90, "review.mp4"),
@@ -328,11 +347,13 @@ class IosdevOldBuildsTest(unittest.TestCase):
             self.build("Project/c/build", 90, "TestFlight/1/App.xcarchive/Info.plist"),
         ]
         nested = self.build("Project/a/build/phone", 1)
+        self.clean_old()
         self.clean_old("--yes")
         self.assertEqual([True] * 4, [folder.exists() for folder in (*kept, nested)])
 
     def test_finds_default_folder_of_a_deleted_project(self):
         orphan = self.build("Library/Developer/Xcode/DerivedData/App-abc", 1, source=self.home / "gone.xcodeproj")
+        self.clean_old()
         self.clean_old("--yes")
         self.assertFalse(orphan.exists())
 

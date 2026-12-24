@@ -24,7 +24,7 @@ usage() {
   clean --old [--yes]            모든 프로젝트에서 2주 넘게 안 쓴 Xcode 빌드 폴더를 보여 준다. --yes 는 지운다
 
 설정 (KEY=값, 모두 선택)
-  프로젝트의 .iosdev             APP_DIR SCHEME SIMULATOR DEVICE_TYPE SIMSLIM_PROFILE
+  프로젝트의 .iosdev             APP_DIR SCHEME SIMULATOR(이미 있는 것) DEVICE_TYPE SIMSLIM_PROFILE
                                  DEVICE TESTFLIGHT_GROUP TEAM SYNC_EXCLUDE SYNC_INCLUDE
   ~/.config/iosdev/config        MACS="mac1 mac2" (Mac 이 아닌 PC 에서 필수, SSH 호스트 이름)
 환경변수 IOSDEV_MAC 으로 Mac 을 직접 고른다.
@@ -278,6 +278,8 @@ open_simulator() {
   udid=$(xcrun simctl list devices available -j | jq -r --arg n "$sim" '.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name == $n) | .udid')
   [ "$(printf '%s\n' "$udid" | wc -l)" -eq 1 ] || die "이름이 '$sim' 인 시뮬레이터가 여럿입니다. .iosdev 에 SIMULATOR 를 적으세요."
   if [ -z "$udid" ]; then
+    # 이름을 직접 적은 시뮬레이터는 사용자의 것이라 만들지도 끄지도 않는다.
+    [ -z "$(cfg SIMULATOR)" ] || die "SIMULATOR 로 적은 '$sim' 시뮬레이터가 이 Mac 에 없습니다."
     type=$(cfg DEVICE_TYPE)
     [ -n "$type" ] || type=$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone [0-9]+ Pro$"))] | max_by(.name | capture("(?<n>[0-9]+)").n | tonumber) | .name')
     runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.identifier | test("iOS")))] | max_by(.version | split(".") | map(tonumber)) | .identifier')
@@ -475,18 +477,24 @@ old_builds() {
 }
 
 clean_old() {
-  local kind kb used d total=0 mixed=0 small=0 gb word=""
-  [ "${1:-}" != --yes ] || word="지움 "
+  local kind kb used d total=0 mixed=0 small=0 gb word="" shown="$base/old-builds"
+  mkdir -p "$base"
+  # 사용자가 본 목록에 있던 것만 지운다.
+  if [ "${1:-}" = --yes ]; then
+    [ -f "$shown" ] || { echo "  목록을 보여 준 적이 없어 지우지 않았습니다. iosdev clean --old 를 먼저 실행하세요."; return 0; }
+    word="지움 "
+  else : >"$shown"; fi
   while IFS=$'\t' read -r kind kb used d; do
     gb=$(awk -v k="$kb" 'BEGIN {printf "%.1f", k / 1048576}')
     if [ "$kind" = mixed ]; then
       [ $mixed = 1 ] || echo "  지우지 않음(배포본이나 다른 파일이 섞여 있음):"
       mixed=1; echo "  ${gb}GB  $used  $d"; continue
     fi
-    [ -z "$word" ] || rm -rf "$d"
+    if [ -z "$word" ]; then echo "$d" >>"$shown"; elif grep -qxF "$d" "$shown"; then rm -rf "$d"; else continue; fi
     total=$((total + kb))
     if [ "$kb" -lt 102400 ]; then small=$((small + 1)); else echo "  $word${gb}GB  $used  $d"; fi
   done < <(old_builds)
+  [ -z "$word" ] || rm -f "$shown"
   [ $small = 0 ] || echo "  ${word}100MB 미만 폴더 ${small}개"
   echo "  합계 $(awk -v k=$total 'BEGIN {printf "%.1f", k / 1048576}')GB · 디스크 여유 $(free_gb)GB"
 }
@@ -529,7 +537,7 @@ run_here() {
     __upload) do_upload "$@" ;;
     clean)
       # 켜 둔 시뮬레이터는 메모리를 계속 쓴다. 시뮬레이터 자체와 그 안의 데이터는 남긴다.
-      [ ! -f "$work/udid" ] || xcrun simctl shutdown "$(cat "$work/udid")" 2>/dev/null || true
+      [ ! -f "$work/udid" ] || [ -n "$(cfg SIMULATOR)" ] || xcrun simctl shutdown "$(cat "$work/udid")" 2>/dev/null || true
       rm -rf "$work" "$base/out/$name" "$base/src/$name" "$base/inbox/$name"; say "지웠습니다: $name" ;;
   esac
 }
