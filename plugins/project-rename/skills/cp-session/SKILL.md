@@ -9,7 +9,7 @@ description: 사용자가 클로드 또는 코덱스 세션을 다른 폴더로 
 
 ## 준비
 
-`asm copy --help`가 실패하면 **“asm 0.16.1 이상이 필요합니다: `uv tool install --upgrade agent-session-manager`”**라고 안내하고 중단한다.
+`uv tool list`에서 `agent-session-manager` 버전을 확인한다. 없거나 0.18.0보다 낮으면 **“asm 0.18.0 이상이 필요합니다: `uv tool install --upgrade agent-session-manager`”**라고 안내하고 중단한다.
 
 원본 프로젝트 경로·목적지 경로·대상 세션을 확정한다. 모호하면 `asm find <검색어>` 결과에서 사용자가 고르게 한다.
 

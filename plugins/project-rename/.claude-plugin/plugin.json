@@ -1,6 +1,6 @@
 {
   "name": "project-rename",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "asm으로 Claude·Codex 세션 이동(mv-session)·복사(cp-session)·프로젝트 전체 이전(mv-project)",
   "author": {"name": "ChangRoro", "url": "https://github.com/Changroro"},
   "keywords": ["project", "rename", "move", "claude-code", "codex", "sessions", "backup"]

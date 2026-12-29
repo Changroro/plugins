@@ -9,7 +9,7 @@
 ```text
 /plugin marketplace add Changroro/plugins
 /plugin install project-rename@changroro
-uv tool install --upgrade agent-session-manager   # asm 0.16.1 이상
+uv tool install --upgrade agent-session-manager   # asm 0.18.0 이상
 ```
 
 asm이 없거나 오래되면 스킬은 설치 안내를 하고 멈춥니다.
@@ -32,7 +32,7 @@ asm은 정해진 규칙대로만 처리합니다: 폴더 rename, 세션 파일�
 
 ## 안전장치
 
-실행 중인 Claude Code·Codex가 쓰고 있는 세션(현재 대화 포함)이나, Claude Code가 작업 중인 폴더는 asm이 거부합니다. 이동·삭제하는 원본은 `~/.asm/recovery` 스냅샷이 남아 `asm recovery restore <id>`로 되돌릴 수 있습니다. 다른 파일시스템으로의 폴더 이전은 지원하지 않습니다.
+실행 중인 Claude Code·Codex가 쓰고 있는 세션(현재 대화 포함)이나, Claude Code가 작업 중인 폴더는 asm이 거부합니다. 이동을 되돌릴 때는 같은 명령으로 반대 방향으로 옮깁니다. 원본은 만일을 위해 `~/.asm/recovery`에 스냅샷이 남습니다. 다른 파일시스템으로의 폴더 이전은 지원하지 않습니다.
 
 ## 라이선스
 
