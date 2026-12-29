@@ -9,7 +9,7 @@ description: 사용자가 특정 프로젝트의 클로드 세션 또는 코덱�
 
 ## 준비
 
-`asm move --help`가 실패하면 **“asm 0.16.1 이상이 필요합니다: `uv tool install --upgrade agent-session-manager`”**라고 안내하고 중단한다. 다른 방법으로 우회하지 않는다.
+`uv tool list`에서 `agent-session-manager` 버전을 확인한다. 없거나 0.18.0보다 낮으면 **“asm 0.18.0 이상이 필요합니다: `uv tool install --upgrade agent-session-manager`”**라고 안내하고 중단한다. 다른 방법으로 우회하지 않는다.
 
 원본 프로젝트 경로·목적지 경로·대상 세션을 확정한다. 세션이 모호하면 `asm find <검색어>`나 `asm find --project <원본 경로>`로 후보를 보여 주고 사용자에게 고르게 한다. 목록의 짧은 ID(8자리 이상)를 그대로 쓴다.
 
@@ -27,4 +27,4 @@ asm이 처리하는 것: Claude는 세션 파일과 `<ID>/` 하위 폴더(서브
 
 asm이 “session in use by a running Claude Code/Codex”로 거부하면 그대로 전달한다. 현재 대화 중인 세션이면 **“현재 대화 중인 세션은 이관할 수 없습니다. 다른 세션에서 이 명령을 실행하세요.”**라고 안내한다. 프로세스를 끄거나 ID를 바꿔 우회하지 않는다.
 
-JSON 결과의 `success`, Claude `moved`·`skipped`, Codex `moved`·`failed`를 보고한다. 실패가 있으면 그 메시지를 그대로 전달한다. 되돌리기는 `asm recovery list` → `asm recovery restore <id>`다. 이동한 세션을 실행해 검증하지 않는다.
+JSON 결과의 `success`, Claude `moved`·`skipped`, Codex `moved`·`failed`를 보고한다. 실패가 있으면 그 메시지를 그대로 전달한다. 되돌리기는 옮긴 ID를 지정해 반대로 옮긴다: `asm move /absolute/new /absolute/old --sessions <ID> [<ID> ...] --yes --json`. `asm recovery restore`는 쓰지 않는다. 옮긴 세션이 그대로 있어 Claude는 양쪽에 하나씩 남고 Codex는 실패한다. 이동한 세션을 실행해 검증하지 않는다.

@@ -9,7 +9,7 @@ description: 사용자가 전체 프로젝트 폴더 및 Claude·Codex 세션을
 
 ## 1. 준비
 
-`asm relocate --help`가 실패하면 **“asm 0.16.1 이상이 필요합니다: `uv tool install --upgrade agent-session-manager`”**라고 안내하고 중단한다. 이전·새 절대 경로를 확정한다. 새 경로는 아직 없어야 하고 같은 파일시스템이어야 한다.
+`uv tool list`에서 `agent-session-manager` 버전을 확인한다. 없거나 0.18.0보다 낮으면 **“asm 0.18.0 이상이 필요합니다: `uv tool install --upgrade agent-session-manager`”**라고 안내하고 중단한다. 이전·새 절대 경로를 확정한다. 새 경로는 아직 없어야 하고 같은 파일시스템이어야 한다.
 
 ## 2. 계획 확인
 
@@ -35,4 +35,4 @@ asm relocate /absolute/old /absolute/new --yes --json
 
 ## 완료
 
-asm 결과(옮긴 세션 수, 설정 키, git repair)와 수정한 참조 파일·남겨 둔 참조를 함께 보고한다. 되돌리기는 폴더를 원래 이름으로 `asm relocate /absolute/new /absolute/old`로 다시 옮기고, 지운 원본 세션은 `asm recovery list`/`restore`로 복구한다.
+asm 결과(옮긴 세션 수, 설정 키, git repair)와 수정한 참조 파일·남겨 둔 참조를 함께 보고한다. 되돌리기는 `asm relocate /absolute/new /absolute/old`로 다시 옮긴다. 세션과 설정도 함께 돌아오므로 `asm recovery restore`는 쓰지 않는다(세션이 중복된다). 4단계에서 고친 참조는 따로 되돌린다.
